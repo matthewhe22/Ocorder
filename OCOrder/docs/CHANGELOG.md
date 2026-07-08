@@ -2,6 +2,18 @@
 
 ---
 
+## 2026-07-08 — OC Certificate pricing rollout script
+
+Added `scripts/apply-oc-certificate-pricing.mjs`: a one-time maintenance
+script that copies one building's OC Certificate product prices (matched by
+exact product name, e.g. "OC Certificate — Standard") onto the
+identically-named product on every other building. Dry-run by default
+(prints the planned diff), `--commit` to persist. Modeled on the existing
+`scripts/fix-oc-allocation.mjs` pattern (name-based matching, abort on
+ambiguity, no writes without explicit confirmation).
+
+---
+
 ## 2026-06-23 — Prevent duplicate Owner Corporations on lot import
 
 A PropertyIQ-imported building creates its Owner Corporations as
