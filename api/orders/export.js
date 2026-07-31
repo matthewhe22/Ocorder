@@ -10,9 +10,12 @@ export default async function handler(req, res) {
   const token = extractToken(req);
   if (!await validToken(token)) return res.status(401).json({ error: "Not authenticated." });
 
-  const [{ orders }, cfg] = await Promise.all([readData(), readConfig()]);
+  const [{ orders, strataPlans }, cfg] = await Promise.all([readData(), readConfig()]);
 
-  const xlsBuf = await generateOrderListExcel(orders, cfg);
+  // The plan catalog is passed through so the Manager Admin Charge column can
+  // fall back to the building's configured charge for orders placed before the
+  // value was snapshotted onto items.
+  const xlsBuf = await generateOrderListExcel(orders, cfg, strataPlans);
   const date   = new Date().toISOString().slice(0, 10);
 
   res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");

@@ -2,6 +2,37 @@
 
 ---
 
+## 2026-07-31 — Order Excel export: Manager Admin Charge and Items count fixed
+
+Three defects reported against the admin order export, all visible on a
+Victoria One keys order.
+
+### Manager Admin Charge was always blank (api/orders/index.js)
+The column exported nothing even for buildings with a charge configured. The
+Vercel order handler persisted the client's `items` array verbatim, and the
+public plan catalog (`GET /api/plans`, `GET /api/data`) deliberately strips
+`managerAdminCharge` — so the browser's cart always sent `0`. The charge is now
+**taken from the server-side catalog at order creation** and any client-supplied
+value is discarded, matching what `server.js` has always done locally. Products
+with no charge configured leave the field unset, and the value is still stripped
+from the customer's order confirmation.
+
+### Existing orders backfilled at export time (api/_lib/excel.js)
+Orders placed before this fix carry no snapshot, so the export now falls back to
+the building's **currently configured** charge, matched on `planId`+`productId`
+(or plan+product name for older items). Items that carry their own snapshot
+always win, so historical amounts are never rewritten.
+
+### Items column counted lines, not units (api/_lib/excel.js)
+A single "3 × Fob" order showed `1` in the export while the admin order list
+showed `3`. The export now sums quantity the same way the order list does.
+
+### Column renamed to "Manager Admin Charge (AUD)"
+Matches the admin product form's label (previously "Admin Charge (AUD)").
+
+Note: the "Order Type" column added in the previous release ships in this code
+but had not yet reached production — the last production deployment predates it.
+
 ## 2026-06-23 — Prevent duplicate Owner Corporations on lot import
 
 A PropertyIQ-imported building creates its Owner Corporations as

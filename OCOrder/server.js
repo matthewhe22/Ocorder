@@ -1721,7 +1721,7 @@ async function handler(req, res) {
     if (!validToken(token)) return json(res, 401, { error: "Not authenticated." });
     const d      = readData();
     const cfg    = readConfig();
-    const xlsBuf = await generateOrderListExcel(d.orders, cfg);
+    const xlsBuf = await generateOrderListExcel(d.orders, cfg, d.strataPlans);
     const date   = new Date().toISOString().slice(0, 10);
     res.writeHead(200, {
       "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

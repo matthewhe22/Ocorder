@@ -453,6 +453,20 @@ export default async function handler(req, res) {
           return res.status(400).json({ error: "Invalid item: price must be a non-negative number." });
         }
         const qty = Math.max(1, Math.floor(Number(item.qty) || 1));
+
+        // Snapshot the internal Manager Admin Charge from the server-side
+        // catalog onto the item (mirrors server.js). It must never come from
+        // the client: the public catalog (GET /api/plans, GET /api/data)
+        // strips the field, so the browser's cart always carries 0 and the
+        // admin Excel export's Manager Admin Charge column was permanently
+        // blank on this backend even for buildings that have one configured.
+        const catalogProduct = plan?.products?.find(p => p.id === item.productId);
+        delete item.managerAdminCharge;
+        const catalogCharge = Number(catalogProduct?.managerAdminCharge);
+        if (Number.isFinite(catalogCharge)) {
+          item.managerAdminCharge = Math.max(0, catalogCharge);
+        }
+
         if (order.orderCategory === "keys") {
           // Keys: trust client price. `item.price` is already the line total
           // (unit × qty) — the cart stores and the frontend sums it that way
@@ -469,7 +483,7 @@ export default async function handler(req, res) {
         // additional line the secondaryPrice. (Previously the client's
         // `isSecondaryOC` flag chose the rate, so a crafted request could claim
         // the discount on a primary OC and under-pay.)
-        const product = plan.products?.find(p => p.id === item.productId);
+        const product = catalogProduct;
         if (!product) {
           return res.status(400).json({ error: `Invalid order: unknown productId "${item.productId}".` });
         }
