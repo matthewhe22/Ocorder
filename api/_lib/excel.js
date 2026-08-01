@@ -48,6 +48,32 @@ function fill(cell, argb) {
 
 const qtyOf = it => Math.max(1, Math.floor(Number(it?.qty) || 1));
 
+// Order dates are stored as ISO instants. The Date column used to write a
+// pre-formatted string, which Excel treats as text: it can't be sorted
+// chronologically, filtered by date range, or used in a formula.
+//
+// Two things matter for writing a real date. First, the calendar day is
+// resolved in Australian time rather than the server's — the rest of the
+// server-side stack already formats order dates as Australia/Sydney (pdf.js,
+// email.js), and the admin order list renders them in the viewer's local
+// timezone, which is the same. The old string came out as the UTC day purely
+// because Vercel runs UTC with no timeZone option, so an order placed late
+// evening in Australia showed one day on its invoice and the day before in
+// this export. Second, the value is built with Date.UTC so the serial Excel
+// stores is exactly that calendar day, whatever timezone the exporting server
+// happens to be in — ExcelJS converts using the UTC value.
+const AU_TIME_ZONE = 'Australia/Sydney';
+const auDateFormat = new Intl.DateTimeFormat('en-CA', {
+  timeZone: AU_TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit',
+});
+
+function auCalendarDate(value) {
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return null;
+  const p = auDateFormat.formatToParts(d).reduce((acc, part) => (acc[part.type] = part.value, acc), {});
+  return new Date(Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day)));
+}
+
 // Manager Admin Charge is snapshotted onto each order item at creation time,
 // but orders placed before that snapshot existed on the Vercel backend carry
 // no value at all (the public plan catalog strips the field, so the browser's
@@ -176,7 +202,7 @@ export async function generateOrderListExcel(orders, cfg = {}, plans = []) {
 
     const values = [
       o.id,
-      new Date(o.date).toLocaleDateString('en-AU'),
+      auCalendarDate(o.date),
       orderType,
       ci.name        ?? '',
       ci.email       ?? '',
@@ -208,6 +234,16 @@ export async function generateOrderListExcel(orders, cfg = {}, plans = []) {
       } else if (colKey === 'items') {
         cell.value  = val;
         cell.numFmt = '0';
+      } else if (colKey === 'date') {
+        // A real date, not a string — sortable chronologically, filterable by
+        // range, and usable in formulas. An unparseable stored date leaves the
+        // cell blank rather than writing "Invalid Date".
+        if (val instanceof Date) {
+          cell.value  = val;
+          cell.numFmt = 'dd/mm/yyyy';
+        } else {
+          cell.value = '';
+        }
       } else {
         cell.value = val ?? '';
       }

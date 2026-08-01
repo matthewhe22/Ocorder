@@ -2,6 +2,39 @@
 
 ---
 
+## 2026-08-01 — Order export: Date column is a real date
+
+### Date cells are dates, not text (api/_lib/excel.js)
+The Date column wrote a pre-formatted string, so Excel treated it as text: it
+sorted alphabetically (02/07/2026 ahead of 10/06/2026), couldn't be filtered by
+date range, and was unusable in formulas. Cells now carry a real date value with
+a `dd/mm/yyyy` number format, so the column displays exactly as before while
+sorting, filtering and calculating correctly.
+
+### The calendar day is now resolved in Australian time
+The old string came out as the **UTC** day, purely because Vercel runs UTC and
+no timezone was specified. The rest of the server-side stack already formats
+order dates as `Australia/Sydney` (`pdf.js`, `email.js`), and the admin order
+list renders them in the viewer's local timezone — the same day. The export was
+the odd one out, and an order placed between 9am and 10am Australian time
+appeared in it as the **previous day**, disagreeing with both its own invoice
+and the admin list.
+
+Dates are built via `Date.UTC` from the Australian calendar day, so the serial
+Excel stores is that exact day regardless of the exporting server's timezone
+(verified identical under UTC, Australia/Sydney, America/New_York, Asia/Kolkata
+and Pacific/Auckland, including across a DST boundary).
+
+**Expect some rows to move by one day** compared with a previously downloaded
+export — those are the early-morning orders that were previously dated a day
+early. An unparseable stored date leaves the cell blank rather than writing
+"Invalid Date".
+
+### Tests
+`api/_lib/excel.test.js` gains 5 cases: real date type and number format, the
+Australian calendar day, whole-day values with no time component, chronological
+ordering, and the blank-on-invalid path.
+
 ## 2026-08-01 — Remaining medium/low findings from the end-to-end review
 
 Closes the rest of the review backlog, after the critical and high items.

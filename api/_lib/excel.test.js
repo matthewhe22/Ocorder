@@ -85,6 +85,58 @@ describe("generateOrderListExcel", () => {
     expect(cell(rowOf("TOCS-OC"), "Manager Admin Charge (AUD)")).toBe("");
   });
 
+  it("writes the Date column as a real date, not text", async () => {
+    const c = ws.getCell(rowOf("TOCS-NEW"), col["Date"]);
+    expect(c.value).toBeInstanceOf(Date);
+    expect(typeof c.value).not.toBe("string");
+    expect(c.numFmt).toBe("dd/mm/yyyy");
+  });
+
+  it("resolves the calendar day in Australian time, matching invoices and emails", async () => {
+    // 14:30 UTC on 1 July is already 2 July in Australia. The rest of the
+    // server-side stack (pdf.js, email.js) formats order dates as
+    // Australia/Sydney, and the admin list renders them in the viewer's local
+    // timezone — the export used to disagree with both by showing the UTC day.
+    const orders = [{
+      id: "TOCS-TZ", date: "2026-07-01T14:30:00.000Z", orderCategory: "oc",
+      status: "Issued", payment: "bank", total: 10, contactInfo: { name: "T" },
+      items: [{ planId: "SP1", productId: "P1", productName: "X", planName: "Victoria One", lotNumber: "1", qty: 1 }],
+    }];
+    const { sheet, index } = await build(orders, PLANS);
+    const value = sheet.getCell(FIRST_DATA_ROW, index["Date"]).value;
+
+    expect(value).toBeInstanceOf(Date);
+    expect(value.toISOString().slice(0, 10)).toBe("2026-07-02");
+  });
+
+  it("stores a whole-day value with no time component", async () => {
+    // A fractional serial would make date-range filters in Excel behave oddly
+    // at the boundaries.
+    const value = ws.getCell(rowOf("TOCS-NEW"), col["Date"]).value;
+    expect(value.toISOString()).toMatch(/T00:00:00\.000Z$/);
+  });
+
+  it("sorts chronologically rather than as text", async () => {
+    // As text, "02/07/2026" sorted before "10/06/2026". As dates it must not.
+    const orders = [
+      { id: "A", date: "2026-06-10T02:00:00Z", orderCategory: "oc", status: "Issued", payment: "bank", total: 1, contactInfo: {}, items: [] },
+      { id: "B", date: "2026-07-02T02:00:00Z", orderCategory: "oc", status: "Issued", payment: "bank", total: 1, contactInfo: {} , items: [] },
+    ];
+    const { sheet, index } = await build(orders, []);
+    const a = sheet.getCell(FIRST_DATA_ROW, index["Date"]).value;
+    const b = sheet.getCell(FIRST_DATA_ROW + 1, index["Date"]).value;
+    expect(a.getTime()).toBeLessThan(b.getTime());
+  });
+
+  it("leaves the cell blank for an unparseable stored date", async () => {
+    const orders = [{
+      id: "TOCS-BAD", date: "not a date", orderCategory: "oc", status: "Issued",
+      payment: "bank", total: 1, contactInfo: {}, items: [],
+    }];
+    const { sheet, index } = await build(orders, []);
+    expect(sheet.getCell(FIRST_DATA_ROW, index["Date"]).value).toBe("");
+  });
+
   it("writes exact cent values, not accumulated float error", async () => {
     // $17.90 × 3 is 53.699999999999996 in binary floating point. The column's
     // number format hides it, but the raw cell value is what a SUM() in Excel
