@@ -878,6 +878,37 @@ function loadCartFor(planId) {
     return parsed;
   } catch { return null; }
 }
+// Re-derive a restored cart against the live catalog.
+//
+// A cart can sit in localStorage for 24 hours, and it stores each line's price
+// and product name as they were when the item was added. If an admin edits the
+// catalog in the meantime the restored cart is stale: OC lines are rejected at
+// submission with a confusing "must be $X (received $Y)" at the very last step,
+// and keys lines are now rejected too (the server derives their price from the
+// catalog rather than trusting the cart). Dropping products that no longer
+// exist and refreshing prices means the customer sees the current price on
+// screen instead of discovering the mismatch after filling in the whole wizard.
+function reconcileCartWithCatalog(savedCart, products) {
+  const byId = new Map((products || []).map(p => [p.id, p]));
+  return (savedCart || []).reduce((keep, item) => {
+    const product = byId.get(item.productId);
+    if (!product) return keep; // product withdrawn since the cart was saved
+    const qty = Math.max(1, Math.floor(Number(item.qty) || 1));
+    // perOC lines are charged the secondary rate only when they were added as
+    // an additional OC; everything else is unit price × qty.
+    const unit = product.perOC && item.isSecondaryOC
+      ? (product.secondaryPrice ?? product.price)
+      : product.price;
+    keep.push({
+      ...item,
+      productName: product.name || item.productName,
+      turnaround:  product.turnaround ?? item.turnaround,
+      price:       product.perOC ? Number(unit) || 0 : Math.round((Number(unit) || 0) * qty * 100) / 100,
+    });
+    return keep;
+  }, []);
+}
+
 function saveCartFor(planId, snapshot) {
   if (!planId) return;
   try {
@@ -1056,15 +1087,26 @@ export default function App() {
   const cartHydratedRef = useRef(null); // last-restored plan id, to avoid re-hydrating mid-session
   useEffect(() => {
     if (!selPlan || cartHydratedRef.current === selPlan) return;
+    // Wait for the building's catalog before restoring — the saved cart is
+    // re-priced against it below, and hydrating without it would put stale
+    // prices on screen. selectPlan merges the fetched detail into `data`
+    // before setting selPlan, so this normally holds on the first run; the
+    // ref is left unset so a later render retries.
+    if (!plan?.products) return;
     const saved = loadCartFor(selPlan);
     cartHydratedRef.current = selPlan;
     if (!saved) return;
-    if (Array.isArray(saved.cart) && saved.cart.length > 0) setCart(saved.cart);
+    if (Array.isArray(saved.cart) && saved.cart.length > 0) {
+      const reconciled = reconcileCartWithCatalog(saved.cart, plan.products);
+      if (reconciled.length > 0) setCart(reconciled);
+    }
     if (saved.contact && typeof saved.contact === "object") setContact(c => ({ ...c, ...saved.contact }));
     if (saved.selectedShipping) setSelectedShipping(saved.selectedShipping);
     if (saved.orderCategory) setOrderCategory(saved.orderCategory);
     if (saved.payMethod) setPayMethod(saved.payMethod);
-  }, [selPlan]);
+    // plan.products is a dependency because hydration is deferred until the
+    // catalog arrives; the ref guard keeps this to a single restore.
+  }, [selPlan, plan?.products]);
 
   useEffect(() => {
     if (!selPlan) return;
@@ -1930,7 +1972,16 @@ function Portal({ step, setStep, goToStep, plan, selPlan, setSelPlan, lotNumber,
                           type="checkbox"
                           checked={checked}
                           onChange={() => {
-                            setCart([]);
+                            // Only per-OC lines depend on the OC selection —
+                            // their primary/secondary rate comes from each OC's
+                            // position in the list, so they have to be re-added
+                            // once it changes. Everything else in the cart is
+                            // unrelated to Owner Corporations and used to be
+                            // silently thrown away along with them.
+                            const perOcIds = new Set(
+                              (plan.products || []).filter(p => p.perOC).map(p => p.id)
+                            );
+                            setCart(prev => prev.filter(i => !perOcIds.has(i.productId)));
                             setSelectedOCs(prev =>
                               checked ? prev.filter(id => id !== ocId) : [...prev, ocId]
                             );
@@ -3598,7 +3649,16 @@ function Admin({ data, setData, adminTab, setAdminTab, adminToken, setAdminToken
   const saveOC = async () => {
     if (!form.ocName) return;
     const plans = data.strataPlans.map(pl => pl.id !== planId ? pl : {
-      ...pl, ownerCorps: { ...pl.ownerCorps, [editTarget.id]: { name: form.ocName, levy: form.ocLevy ? parseFloat(form.ocLevy) : 0 } }
+      // Spread the existing record (as saveLot does for lots) so fields the
+      // edit form doesn't show survive the save. Rebuilding the object from
+      // scratch silently dropped `piqScheduleId`, which PIQ Sync sets and later
+      // syncs match on — editing an OC's name or levy quietly degraded it to
+      // name-only matching.
+      ...pl, ownerCorps: { ...pl.ownerCorps, [editTarget.id]: {
+        ...(pl.ownerCorps?.[editTarget.id] || {}),
+        name: form.ocName,
+        levy: form.ocLevy ? parseFloat(form.ocLevy) : 0,
+      } }
     });
     setModal(null); setForm({}); setEditTarget(null);
     await savePlans(plans);
@@ -4686,6 +4746,7 @@ function Admin({ data, setData, adminTab, setAdminTab, adminToken, setAdminToken
                                 <th style={{ textAlign:"left", padding:"4px 8px", fontWeight:600 }}>Plan / Lot</th>
                                 <th style={{ textAlign:"left", padding:"4px 8px", fontWeight:600 }}>Owner Corp</th>
                                 <th style={{ textAlign:"left", padding:"4px 8px", fontWeight:600 }}>Turnaround</th>
+                                <th style={{ textAlign:"right", padding:"4px 8px", fontWeight:600 }}>Qty</th>
                                 <th style={{ textAlign:"right", padding:"4px 8px", fontWeight:600 }}>Price</th>
                               </tr>
                             </thead>
@@ -4696,13 +4757,17 @@ function Admin({ data, setData, adminTab, setAdminTab, adminToken, setAdminToken
                                   <td style={{ padding:"4px 8px", color:"var(--muted)" }}>{item.planName} · {item.lotNumber}</td>
                                   <td style={{ padding:"4px 8px", color:"var(--muted)" }}>{item.ocName || "—"}</td>
                                   <td style={{ padding:"4px 8px", color:"var(--muted)" }}>⏱ {item.turnaround}</td>
+                                  {/* Keys/fob lines store price as unit × qty, so without this
+                                      an admin fulfilling from this screen saw "$60" with no
+                                      indication it was 3 units. */}
+                                  <td style={{ padding:"4px 8px", textAlign:"right" }}>× {Math.max(1, Math.floor(Number(item.qty) || 1))}</td>
                                   <td style={{ padding:"4px 8px", textAlign:"right" }}><strong>{fmt(item.price)}</strong></td>
                                 </tr>
                               ))}
                             </tbody>
                             <tfoot>
                               <tr>
-                                <td colSpan={4} style={{ padding:"6px 8px", textAlign:"right", fontSize:"0.78rem", color:"var(--muted)" }}>Total (incl. GST)</td>
+                                <td colSpan={5} style={{ padding:"6px 8px", textAlign:"right", fontSize:"0.78rem", color:"var(--muted)" }}>Total (incl. GST)</td>
                                 <td style={{ padding:"6px 8px", textAlign:"right", fontFamily:"'Cormorant Garamond',serif", fontSize:"1.1rem", fontWeight:600, color:"var(--forest)" }}>{fmt(o.total)}</td>
                               </tr>
                             </tfoot>

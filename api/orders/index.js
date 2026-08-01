@@ -334,6 +334,10 @@ export default async function handler(req, res) {
 
   const order = body.order || body;
   if (!Array.isArray(order?.items) || order.items.length === 0) return res.status(400).json({ error: "Invalid order: 'items' must be a non-empty array." });
+  // Bound the line count. The 12 MB body cap alone still allows tens of
+  // thousands of tiny items, each of which costs a catalog lookup and a row in
+  // every export, email and PDF. Mirrors server.js.
+  if (order.items.length > 50) return res.status(400).json({ error: "Invalid order: an order cannot contain more than 50 items." });
   if (!order?.payment) return res.status(400).json({ error: "Invalid order: 'payment' method is required (bank, payid, stripe)." });
 
   try {
@@ -441,6 +445,30 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: "Invalid order items: each item must have productName and price." });
     }
 
+    // Rebuild every item from a fixed field set, stripping control characters
+    // from the strings. Previously the client's item objects were persisted
+    // verbatim, so arbitrary extra keys entered the database and raw control
+    // characters reached email subjects, the order PDF and the SharePoint
+    // folder name. `price` is kept only so the reconciliation below can compare
+    // it against the catalog; the catalog value is what ends up stored.
+    // `lotNumber` is intentionally NOT required — buildings with no lots
+    // configured order without one, unlike server.js which rejects that.
+    const stripCtrl = (v, max = 200) =>
+      String(v ?? "").replace(/[\u0000-\u001F\u007F]/g, "").slice(0, max);
+    order.items = order.items.map(item => ({
+      productId:   stripCtrl(item.productId, 100),
+      planId:      stripCtrl(item.planId, 100),
+      planName:    stripCtrl(item.planName),
+      lotId:       item.lotId == null ? null : stripCtrl(item.lotId, 100),
+      lotNumber:   stripCtrl(item.lotNumber, 100),
+      ocId:        item.ocId == null ? null : stripCtrl(item.ocId, 100),
+      ocName:      item.ocName == null ? null : stripCtrl(item.ocName),
+      productName: stripCtrl(item.productName),
+      turnaround:  stripCtrl(item.turnaround, 100),
+      qty:         Math.min(100, Math.max(1, Math.floor(Number(item.qty) || 1))),
+      price:       Number(item.price),
+    }));
+
     // ── C1: Server-side price & total reconciliation ────────────────────────
     // Without this, a customer can POST `total: 0` (or any value) for a paid
     // OC order and the order saves with that total on bank/payid/invoice paths.
@@ -512,6 +540,14 @@ export default async function handler(req, res) {
         }
         seenLines.add(dupKey);
 
+        // Display names come from the catalog, not the client. These strings
+        // are what the admin export, the order PDF, the confirmation emails and
+        // the SharePoint folder path are built from, so a client-supplied name
+        // could file an order's documents under a building it has nothing to do
+        // with — on legal documents for a strata firm, not a cosmetic problem.
+        item.productName = product.name || item.productName;
+        item.planName    = plan.name    || item.planName;
+
         if (order.orderCategory === "keys") {
           // Keys prices come from the catalog, never the client. `item.price`
           // is the LINE total (unit × qty) — the cart stores and sums it that
@@ -549,6 +585,19 @@ export default async function handler(req, res) {
           });
         }
         if (product.perOC) {
+          // A perOC product needs a real Owner Corporation, and its name is
+          // snapshotted from the catalog so the certificate can't be issued
+          // against an OC label the customer invented.
+          if (!item.ocId || !plan.ownerCorps?.[item.ocId]) {
+            return res.status(400).json({
+              error: `A valid Owner Corporation is required for product ${item.productId}.`,
+            });
+          }
+          item.ocName = plan.ownerCorps[item.ocId].name || item.ocId;
+          // One certificate per OC — qty is meaningless here and was never
+          // priced in, but it still reached the PDF and emails as "× N",
+          // misrepresenting how many certificates had been paid for.
+          item.qty = 1;
           // First line of this product → primary rate; each additional → secondary.
           perOcSeen[item.productId] = (perOcSeen[item.productId] || 0) + 1;
           recomputedItemsTotal += (perOcSeen[item.productId] === 1) ? primary : secondary;
@@ -741,6 +790,28 @@ export default async function handler(req, res) {
         return res.status(200).json({ id: order.id, redirect: session.url });
       } catch (stripeErr) {
         console.error("Stripe session creation failed:", stripeErr.message);
+        // The order was persisted before this point (it must exist for the
+        // session's metadata to reference), so a failure here used to leave a
+        // permanent "Awaiting Stripe Payment" ghost: no session was ever
+        // created, so no `checkout.session.expired` webhook can arrive to
+        // clean it up, and nothing else moves it. Mark it Cancelled so the
+        // admin order list reflects reality. Best-effort — the customer's
+        // error response must not depend on this write succeeding.
+        try {
+          const fresh = await readData();
+          const idx = fresh.orders.findIndex(o => o.id === order.id);
+          if (idx !== -1 && fresh.orders[idx].status === "Awaiting Stripe Payment") {
+            fresh.orders[idx].status = "Cancelled";
+            fresh.orders[idx].cancelReason = "Stripe checkout session could not be created.";
+            fresh.orders[idx].auditLog = [
+              ...(fresh.orders[idx].auditLog || []),
+              { ts: new Date().toISOString(), action: "Order cancelled — Stripe session creation failed", note: String(stripeErr.message || "").slice(0, 200) },
+            ];
+            await writeData(fresh);
+          }
+        } catch (cleanupErr) {
+          console.error("Stripe ghost-order cleanup failed:", cleanupErr.message);
+        }
         return res.status(500).json({ error: "Could not create payment session. Please try again." });
       }
     }

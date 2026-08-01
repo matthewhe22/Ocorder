@@ -2,6 +2,65 @@
 
 ---
 
+## 2026-08-01 — Remaining medium/low findings from the end-to-end review
+
+Closes the rest of the review backlog, after the critical and high items.
+
+### Order items are rebuilt server-side (api/orders/index.js)
+Items were persisted exactly as the client sent them. They are now rebuilt from
+a fixed field set with control characters stripped, so arbitrary keys no longer
+enter the database and raw control characters no longer reach email subjects,
+the order PDF or the SharePoint folder name. `productName`, `planName` and
+`ocName` are snapshotted from the catalog rather than trusted: those strings
+drive the export, the generated documents and the SharePoint path, so a
+client-supplied name could file an order's paperwork under a building it had
+nothing to do with. Line count is capped at 50.
+
+**Deliberate deviation from server.js:** it also requires a `lotNumber` on every
+item. That is not ported — buildings with no lots configured order without one,
+and enforcing it would reject those orders outright.
+
+### Per-OC certificates require a real Owner Corporation and are qty 1
+A `perOC` item's `ocId` must now exist in the building's `ownerCorps`, and `qty`
+is clamped to 1. Quantity was never priced in for these products but still
+reached the PDF and confirmation emails as "× N", misstating how many
+certificates had been paid for.
+
+### Failed Stripe session creation no longer leaves a ghost order
+The order is persisted before the Checkout Session is created (the session's
+metadata has to reference it). If creation threw, the order stayed
+"Awaiting Stripe Payment" forever — no session existed, so no
+`checkout.session.expired` webhook could ever clean it up. It is now cancelled
+with the reason recorded in the audit log, best-effort so the customer's error
+response doesn't depend on it.
+
+### Changing an Owner Corporation no longer wipes the whole cart (src/App.jsx)
+Toggling any OC checkbox cleared every cart line, including products unrelated
+to Owner Corporations. Only per-OC lines are dropped now — their primary vs
+secondary rate depends on the OC ordering, so they genuinely must be re-added.
+
+### Restored carts are re-priced against the live catalog (src/App.jsx)
+A cart persists in localStorage for 24 hours with each line's price as it was
+when added. If an admin changed the catalog in between, the customer filled in
+the entire wizard only to be rejected at the final step. Restored carts now drop
+withdrawn products and refresh prices and names from the catalog, so the current
+price is on screen from the start. Hydration waits for the building's catalog to
+arrive.
+
+### Editing an Owner Corporation no longer drops piqScheduleId (src/App.jsx)
+`saveOC` rebuilt the record from the form instead of spreading the existing one
+(as `saveLot` already did), silently discarding the `piqScheduleId` set by PIQ
+Sync and degrading later syncs to name-only matching.
+
+### Admin order detail shows quantity (src/App.jsx)
+Keys/fob lines store price as unit × qty, so a 3-unit line read "$60" with
+nothing indicating it was three of anything. The line-item table now has a Qty
+column, matching the customer's cart review and the Excel export.
+
+### Tests
+Added `api/orders/item-hygiene.test.js` (9 tests). The `manager-admin-charge`
+fixture gained the `ownerCorps` its per-OC item now requires.
+
 ## 2026-08-01 — Critical/high fixes from the end-to-end review
 
 A multi-area review of the app turned up eight defects at critical or high

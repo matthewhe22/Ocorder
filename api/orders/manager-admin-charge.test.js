@@ -17,6 +17,8 @@ const PLANS = [{
   id: "SP1",
   name: "Victoria One",
   active: true,
+  // perOC items must reference a real Owner Corporation.
+  ownerCorps: { "OC-A": { name: "OC A — Residential" } },
   products: [
     { id: "K1", name: "Fob", category: "keys", price: 36.5, managerAdminCharge: 20 },
     { id: "K9", name: "Trolley Key", category: "keys", price: 0 }, // no charge configured
