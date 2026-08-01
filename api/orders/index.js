@@ -427,9 +427,13 @@ export default async function handler(req, res) {
         const lotNumber = order.items?.[0]?.lotNumber || "";
         const planId    = order.items?.[0]?.planId    || "";
         const plan      = planData.strataPlans?.find(p => p.id === planId);
+        // Matched on lot number only. There used to be a second clause
+        // comparing `l.piqLotId` against `items[0].lotId`, but the cart sets
+        // `lotId: null` on every line it builds, so that comparison was
+        // `String(piqLotId) === "null"` and never once matched — dead weight
+        // that read as a working fallback.
         const lot       = plan?.lots?.find(l =>
-          l.number?.toLowerCase() === lotNumber.toLowerCase() ||
-          l.piqLotId != null && String(l.piqLotId) === String(order.items?.[0]?.lotId)
+          l.number?.toLowerCase() === lotNumber.toLowerCase()
         );
         if (lot?.piqLotId) {
           order.piqLotId = lot.piqLotId;
@@ -451,8 +455,6 @@ export default async function handler(req, res) {
     // characters reached email subjects, the order PDF and the SharePoint
     // folder name. `price` is kept only so the reconciliation below can compare
     // it against the catalog; the catalog value is what ends up stored.
-    // `lotNumber` is intentionally NOT required — buildings with no lots
-    // configured order without one, unlike server.js which rejects that.
     const stripCtrl = (v, max = 200) =>
       String(v ?? "").replace(/[\u0000-\u001F\u007F]/g, "").slice(0, max);
     order.items = order.items.map(item => ({
@@ -468,6 +470,19 @@ export default async function handler(req, res) {
       qty:         Math.min(100, Math.max(1, Math.floor(Number(item.qty) || 1))),
       price:       Number(item.price),
     }));
+
+    // Every line must name a lot. The portal cannot produce an item without
+    // one — the whole product catalogue, and so every Add button, sits behind
+    // `lotNumber.trim() &&` (App.jsx) for both the OC and keys flows, and for
+    // buildings with and without lots configured (those get a free-text lot
+    // field rather than the searchable picker). Without a lot number an order
+    // can't be tied to a property, which is what the certificate is about.
+    // Note this is `lotNumber`, NOT `lotId`: the cart hardcodes `lotId: null`
+    // on every line, so the lot travels by number and the server resolves it
+    // against the catalogue.
+    if (order.items.some(item => !item.lotNumber.trim())) {
+      return res.status(400).json({ error: "Invalid order items: each item must include a lot number." });
+    }
 
     // ── C1: Server-side price & total reconciliation ────────────────────────
     // Without this, a customer can POST `total: 0` (or any value) for a paid

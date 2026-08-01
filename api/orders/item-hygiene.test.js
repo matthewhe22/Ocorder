@@ -147,6 +147,43 @@ describe("order item hygiene", () => {
     expect(written.orders[0].total).toBe(225);
   });
 
+  it("requires a lot number on every item", async () => {
+    // The portal cannot produce one without it — the product catalogue sits
+    // behind `lotNumber.trim() &&` — so this only rejects hand-built requests.
+    const res = await post({
+      orderCategory: "oc", payment: "bank", total: 183.13, contactInfo: contact,
+      items: [item({ lotNumber: "" })],
+    });
+    expect(res._status).toBe(400);
+    expect(res._body.error).toMatch(/must include a lot number/);
+  });
+
+  it("rejects a lot number that is only whitespace", async () => {
+    const res = await post({
+      orderCategory: "oc", payment: "bank", total: 183.13, contactInfo: contact,
+      items: [item({ lotNumber: "   " })],
+    });
+    expect(res._status).toBe(400);
+  });
+
+  it("accepts an order whose items all carry a lot number", async () => {
+    const res = await post({
+      orderCategory: "oc", payment: "bank", total: 283.81, contactInfo: contact,
+      items: [item({ ocId: "OC-A" }), item({ ocId: "OC-B", price: 100.68 })],
+    });
+    expect(res._status).toBe(200);
+    expect(written.orders[0].items.every(i => i.lotNumber === "12")).toBe(true);
+  });
+
+  it("does not require lotId — the cart always sends null", async () => {
+    const res = await post({
+      orderCategory: "oc", payment: "bank", total: 183.13, contactInfo: contact,
+      items: [item({ lotId: null })],
+    });
+    expect(res._status).toBe(200);
+    expect(saved().lotId).toBeNull();
+  });
+
   it("rejects more than 50 line items", async () => {
     const res = await post({
       orderCategory: "oc", payment: "bank", total: 1, contactInfo: contact,

@@ -61,7 +61,7 @@ function keysOrder() {
       payment:       "invoice",
       total:         0,
       contactInfo:   { name: "Emma", email: "emma@example.com", phone: "1" },
-      items: [{ productId: "K3", productName: "Garage Remote", price: 0, qty: 1, planId: "SP1", planName: "B" }],
+      items: [{ productId: "K3", productName: "Garage Remote", price: 0, qty: 1, planId: "SP1", planName: "B", lotNumber: "1" }],
     },
   };
 }
