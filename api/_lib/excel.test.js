@@ -85,6 +85,27 @@ describe("generateOrderListExcel", () => {
     expect(cell(rowOf("TOCS-OC"), "Manager Admin Charge (AUD)")).toBe("");
   });
 
+  it("writes exact cent values, not accumulated float error", async () => {
+    // $17.90 × 3 is 53.699999999999996 in binary floating point. The column's
+    // number format hides it, but the raw cell value is what a SUM() in Excel
+    // adds up, so it has to be exact.
+    const plans = [{ id: "SP9", name: "Galada", products: [
+      { id: "K9", name: "Fob", category: "keys", price: 10, managerAdminCharge: 17.9 },
+    ]}];
+    const orders = [{
+      id: "TOCS-FLOAT", date: "2026-07-05T00:00:00Z", orderCategory: "keys",
+      status: "Paid", payment: "invoice", total: 30, contactInfo: { name: "T" },
+      items: [{ planId: "SP9", planName: "Galada", productId: "K9", productName: "Fob", lotNumber: "1", qty: 3 }],
+    }];
+    const { sheet, index } = await build(orders, plans);
+
+    const value = sheet.getCell(FIRST_DATA_ROW, index["Manager Admin Charge (AUD)"]).value;
+    expect(value).toBe(53.7);
+    expect(String(value)).not.toMatch(/9999/);
+    // Footer too — it sums the per-order figures.
+    expect(sheet.getCell(FIRST_DATA_ROW + 1, index["Manager Admin Charge (AUD)"]).value).toBe(53.7);
+  });
+
   it("totals the admin charge across all orders in the footer", () => {
     const footer = FIRST_DATA_ROW + ORDERS.length;
     expect(ws.getCell(footer, col["Manager Admin Charge (AUD)"]).value).toBe(120);

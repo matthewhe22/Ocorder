@@ -81,8 +81,14 @@ function itemAdminCharge(item, idx) {
       ?? 0;
 }
 
+// Rounded to cents. Charges like $17.90 accumulate binary floating-point error
+// (17.9 × 3 = 53.699999999999996), and the raw value is what lands in the cell:
+// the column's number format still shows $53.70, but anyone who sums the column
+// in Excel gets the drift. Currency belongs in cents at the boundary.
+const toCents = n => Math.round(n * 100) / 100;
+
 function orderAdminCharge(order, idx) {
-  return (order.items || []).reduce((s, it) => s + itemAdminCharge(it, idx) * qtyOf(it), 0);
+  return toCents((order.items || []).reduce((s, it) => s + itemAdminCharge(it, idx) * qtyOf(it), 0));
 }
 
 export async function generateOrderListExcel(orders, cfg = {}, plans = []) {
@@ -234,7 +240,7 @@ export async function generateOrderListExcel(orders, cfg = {}, plans = []) {
     labelCell.alignment = { vertical: 'middle', horizontal: 'left' };
 
     const totalColIdx   = COLS.findIndex(c => c.key === 'total') + 1;
-    const grandTotal    = orders.reduce((s, o) => s + (o.total || 0), 0);
+    const grandTotal    = toCents(orders.reduce((s, o) => s + (o.total || 0), 0));
     const totalCell     = ws.getCell(footRow, totalColIdx);
     totalCell.value     = grandTotal;
     totalCell.numFmt    = '"$"#,##0.00';
@@ -242,7 +248,7 @@ export async function generateOrderListExcel(orders, cfg = {}, plans = []) {
     totalCell.alignment = { vertical: 'middle', horizontal: 'left' };
 
     const adminColIdx   = COLS.findIndex(c => c.key === 'adminCharge') + 1;
-    const adminTotal    = orders.reduce((s, o) => s + orderAdminCharge(o, chargeIdx), 0);
+    const adminTotal    = toCents(orders.reduce((s, o) => s + orderAdminCharge(o, chargeIdx), 0));
     if (adminTotal > 0) {
       const adminCell     = ws.getCell(footRow, adminColIdx);
       adminCell.value     = adminTotal;
