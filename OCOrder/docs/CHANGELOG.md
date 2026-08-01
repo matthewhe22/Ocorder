@@ -2,6 +2,90 @@
 
 ---
 
+## 2026-08-01 — Critical/high fixes from the end-to-end review
+
+A multi-area review of the app turned up eight defects at critical or high
+severity. All are fixed here, each with a regression test that fails against the
+previous code.
+
+### Concurrent writes could silently revert an unrelated order (api/_lib/store.js)
+`writeData`'s change-diff took its baseline from module-level state. A warm Node
+instance serves concurrent invocations (Fluid Compute, and `waitUntil` work that
+outlives its response), so whichever request read last owned the baseline for
+everyone. A writer then compared its own orders against another request's
+snapshot, decided orders it never touched had "changed", and wrote its stale
+copies over the other request's fresh ones — an admin status change could revert
+a payment confirmed seconds earlier, with no error anywhere. The snapshot is now
+keyed to the dataset object `readData()` returns, so each read-modify-write cycle
+diffs against its own baseline. **This was silent data loss; no attacker needed.**
+
+### Keys/fob orders were priced entirely by the client (api/orders/index.js)
+The reconciliation loop skipped the catalog for keys orders (`recomputedItemsTotal
++= item.price`) and took shipping straight from the request, so a crafted order
+could buy a $36.50 fob with free express shipping for one cent. Nothing tied
+`orderCategory` to a payment method either, so it could be taken through Stripe,
+where the webhook marks the order Paid with no admin review. Keys line totals and
+shipping are now both derived from the plan catalog. Shipping mirrors the cart's
+own `calcShippingCost` — the option's cost with the highest per-product override
+across the cart — because `plan.keysShipping` is a legacy field migrated to zeros
+and is no longer the source of truth. Products priced at $0 remain valid: those
+are quoted by the locksmith and invoiced later.
+
+### The SMTP test endpoint could exfiltrate the stored password (api/config/test.js)
+It read `host`/`user` from the request body but fell back to the stored
+production password, so `{"smtp":{"host":"attacker.example"}}` made the server
+AUTH to an attacker's listener with the real credentials. The saved password is
+now only ever sent to the saved host and username; testing a different host
+requires supplying its own password. The endpoint also moved from `validToken`
+to `validAdminToken` — the former accepts the read-only `SERVICE_API_TOKEN` by
+design, and making the server open an authenticated outbound connection with
+stored secrets is a write-grade capability.
+
+### Refund records were silently discarded (api/orders/[id]/[action].js)
+The cancel modal has always sent `{status, note, refund}`, but the handler
+destructured only `{status, note}`. The amount, method and reference an admin
+recorded survived as an optimistic client-side merge and vanished on the next
+page load, leaving no evidence a refund had been issued — inviting a duplicate
+refund or an unreconciled one. Refunds are now whitelisted, type-checked,
+attributed to the acting admin and written to the audit log, matching server.js.
+
+### The per-OC volume discount could be claimed twice for one OC (api/orders/index.js)
+Submitting the same `perOC` product twice with the same `ocId` charged the first
+line at the primary rate and the second at the discounted secondary rate. Orders
+now reject a duplicate product for the same Owner Corporation (or the same lot
+for non-perOC products). The genuine multi-OC discount is unaffected.
+
+### Disabled payment methods weren't enforced (api/orders/index.js)
+Switching Bank Transfer or PayID off in Settings only hid the option in the UI;
+a direct POST still went through. Both are now refused server-side.
+
+### Product and order categories weren't cross-checked (api/orders/index.js)
+A keys product could be ordered through the OC flow and vice versa, letting a
+product escape its own pricing rules. Categories must now agree.
+
+### A failed Stripe webhook permanently consumed its event (api/stripe-webhook)
+The event ID was claimed before processing with no release on failure, so a
+transient error (lock contention with the `stripe-confirm` redirect) returned 503
+while every Stripe retry short-circuited as a duplicate. A charged customer could
+stay in "Awaiting Stripe Payment" indefinitely. Failed attempts now release the
+claim via the new `releaseStripeEvent`; successful ones keep it.
+
+### Shipping cost went stale after a cart edit (src/App.jsx)
+The auto-select effect excluded `cart` from its dependencies on the assumption
+that the cart is stable on step 3 — but the user can go back, edit it, and
+return. With per-product shipping overrides the effective cost then changed while
+the selection kept its old value: the radio row showed the correct figure while
+the order total and the submitted cost carried the stale one. The effect now
+tracks the cart and refreshes the selected option's cost, without overriding a
+manual choice.
+
+### Tests
+Added `api/_lib/store-concurrency.test.js`, `api/orders/pricing-integrity.test.js`,
+`api/orders/[id]/refund-record.test.js`, `api/config/test-smtp.test.js` and
+`api/_lib/stripe-event-claim.test.js` (33 tests). Fixtures in
+`api/orders/index.test.js` and `api/orders/waituntil.test.js` gained the plan
+catalog their keys orders now require — their assertions are unchanged.
+
 ## 2026-07-31 — Order Excel export: Manager Admin Charge and Items count fixed
 
 Three defects reported against the admin order export, all visible on a

@@ -1194,16 +1194,24 @@ export default function App() {
     }
   }, [pubConfig, payMethod]);
 
-  // Auto-select the first shipping option when entering Step 3 (if none yet selected)
+  // Auto-select the first shipping option when entering Step 3, and keep the
+  // selected option's cost in step with the cart.
+  //
+  // `cart` IS in the dependency list: the user can go back to step 2 (Edit),
+  // change the cart and return. Per-product `shippingCosts` overrides mean the
+  // effective cost depends on what is in the cart, so a selection made before
+  // that edit goes stale. The radio row recomputes live via calcShippingCost
+  // and would show the correct figure while the order total — and the cost
+  // POSTed to the server — still carried the old one.
   useEffect(() => {
     if (step !== 3 || orderCategory !== "keys") return;
     const planShipping = plan?.shippingOptions || [];
-    if (planShipping.length > 0 && !selectedShipping) {
-      const opt = planShipping[0];
-      const cost = calcShippingCost(opt, cart, plan?.products);
-      setSelectedShipping({ id: opt.id, name: opt.name, cost, requiresAddress: opt.requiresAddress !== false });
-    }
-  }, [step, plan?.id, orderCategory]); // plan.id tracks plan changes; cart is stable while on step 3
+    if (planShipping.length === 0) return;
+    const opt = planShipping.find(o => o.id === selectedShipping?.id) || planShipping[0];
+    const cost = calcShippingCost(opt, cart, plan?.products);
+    if (selectedShipping?.id === opt.id && selectedShipping?.cost === cost) return; // already current
+    setSelectedShipping({ id: opt.id, name: opt.name, cost, requiresAddress: opt.requiresAddress !== false });
+  }, [step, plan?.id, orderCategory, cart, selectedShipping]);
 
 
   const goToStep = (s) => {

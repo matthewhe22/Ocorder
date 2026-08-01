@@ -15,8 +15,16 @@ import { makeReq, makeRes } from "../../test/request-factory.js";
 // returns an empty smtp so the email block is skipped; SharePoint is disabled.
 let writtenData = null;
 
+// Keys prices are derived from the plan catalog (a client-supplied price used
+// to be trusted outright), so the fixture carries the building these orders
+// reference: Garage Remote at $110/unit.
+const PLANS = [{
+  id: "SP1", name: "Harbour View", active: true, shippingOptions: [],
+  products: [{ id: "K3", name: "Garage Remote", category: "keys", price: 110 }],
+}];
+
 vi.mock("../_lib/store.js", () => ({
-  readData:           vi.fn(async () => ({ orders: [], strataPlans: [] })),
+  readData:           vi.fn(async () => ({ orders: [], strataPlans: PLANS })),
   writeData:          vi.fn(async (d) => { writtenData = d; }),
   readConfig:         vi.fn(async () => ({ smtp: {}, orderEmail: "orders@tocs.co", sharepoint: {} })),
   cors:               vi.fn(),

@@ -358,6 +358,15 @@ export default async function handler(req, res) {
     if (!["bank", "payid", "stripe", "invoice"].includes(order.payment)) return res.status(400).json({ error: "Invalid payment method." });
     if (!["oc", "keys"].includes(order.orderCategory)) return res.status(400).json({ error: "Invalid orderCategory — must be 'oc' or 'keys'." });
 
+    // A payment method the admin has switched off in Settings must be refused
+    // here too, not merely hidden in the UI — otherwise disabling it (e.g.
+    // after fraud) has no effect on a direct POST. Mirrors server.js.
+    {
+      const pm = cfg.paymentMethods || {};
+      if (order.payment === "bank"  && pm.bankEnabled  === false) return res.status(400).json({ error: "Bank transfer payments are currently disabled." });
+      if (order.payment === "payid" && pm.payidEnabled === false) return res.status(400).json({ error: "PayID payments are currently disabled." });
+    }
+
     // CRIT-2: Sanitise total
     order.total = Math.max(0, Number(order.total) || 0);
 
@@ -443,11 +452,14 @@ export default async function handler(req, res) {
     {
       const planId = order.items[0]?.planId;
       const plan = planData.strataPlans?.find(p => p.id === planId);
-      if (order.orderCategory === "oc" && !plan) {
+      // Keys orders need the catalog just as much as OC orders do — their
+      // prices and shipping are derived from it below.
+      if (!plan) {
         return res.status(400).json({ error: "Invalid order: unknown planId." });
       }
       let recomputedItemsTotal = 0;
       const perOcSeen = {}; // productId → number of perOC lines seen (for volume discount)
+      const seenLines = new Set(); // duplicate-line detection
       for (const item of order.items) {
         if (!Number.isFinite(item.price) || item.price < 0) {
           return res.status(400).json({ error: "Invalid item: price must be a non-negative number." });
@@ -460,21 +472,61 @@ export default async function handler(req, res) {
         // strips the field, so the browser's cart always carries 0 and the
         // admin Excel export's Manager Admin Charge column was permanently
         // blank on this backend even for buildings that have one configured.
-        const catalogProduct = plan?.products?.find(p => p.id === item.productId);
+        const catalogProduct = plan.products?.find(p => p.id === item.productId);
         delete item.managerAdminCharge;
         const catalogCharge = Number(catalogProduct?.managerAdminCharge);
         if (Number.isFinite(catalogCharge)) {
           item.managerAdminCharge = Math.max(0, catalogCharge);
         }
 
+        const product = catalogProduct;
+        if (!product) {
+          return res.status(400).json({ error: `Invalid order: unknown productId "${item.productId}".` });
+        }
+
+        // A keys product must not be orderable through the OC flow or vice
+        // versa — the two flows have different pricing rules, so crossing them
+        // is how a product escapes its own price checks. Legacy products
+        // without an explicit category are inferred the same way server.js
+        // infers them.
+        const productCategory = product.category || (product.managerAdminCharge !== undefined ? "keys" : "oc");
+        if (productCategory !== order.orderCategory) {
+          return res.status(400).json({
+            error: `Invalid order: product "${product.id}" is not valid for ${order.orderCategory === "keys" ? "keys/fobs" : "OC certificate"} orders.`,
+          });
+        }
+
+        // Reject the same product being ordered twice for the same OC (perOC)
+        // or the same lot (everything else). Without this the perOC volume
+        // discount below can be claimed against a single OC by submitting it
+        // twice — the second line silently takes the discounted rate.
+        const dupKey = product.perOC
+          ? `${item.productId}:${item.ocId ?? ""}`
+          : `${item.productId}:${item.lotId ?? item.lotNumber ?? ""}`;
+        if (seenLines.has(dupKey)) {
+          return res.status(400).json({
+            error: product.perOC
+              ? `Duplicate item: product ${item.productId} for the same Owner Corporation appears more than once.`
+              : `Duplicate item: product ${item.productId} for the same lot appears more than once.`,
+          });
+        }
+        seenLines.add(dupKey);
+
         if (order.orderCategory === "keys") {
-          // Keys: trust client price. `item.price` is already the line total
-          // (unit × qty) — the cart stores and the frontend sums it that way
-          // (App.jsx: `cart.reduce((s, i) => s + i.price, 0)`), so it must NOT
-          // be multiplied by qty again here. Doing so double-counted quantity
-          // and rejected valid multi-qty orders with
-          // "Invalid total: expected $440.00 (received $220.00)".
-          recomputedItemsTotal += item.price;
+          // Keys prices come from the catalog, never the client. `item.price`
+          // is the LINE total (unit × qty) — the cart stores and sums it that
+          // way (App.jsx: `cart.reduce((s, i) => s + i.price, 0)`) — so the
+          // catalog unit price is multiplied by qty exactly once here.
+          // A catalog price of $0 is legitimate and intended: those products
+          // are quoted by the locksmith and invoiced later.
+          const keysLineTotal = Math.round(Math.max(0, Number(product.price) || 0) * qty * 100) / 100;
+          if (Math.abs(item.price - keysLineTotal) > 0.01) {
+            return res.status(400).json({
+              error: `Invalid order: ${product.id} × ${qty} must be $${keysLineTotal.toFixed(2)} (received $${Number(item.price).toFixed(2)}).`,
+            });
+          }
+          item.price = keysLineTotal;
+          recomputedItemsTotal += keysLineTotal;
           continue;
         }
         // OC: price must match the plan catalog. The "secondary OC" discount is
@@ -483,10 +535,6 @@ export default async function handler(req, res) {
         // additional line the secondaryPrice. (Previously the client's
         // `isSecondaryOC` flag chose the rate, so a crafted request could claim
         // the discount on a primary OC and under-pay.)
-        const product = catalogProduct;
-        if (!product) {
-          return res.status(400).json({ error: `Invalid order: unknown productId "${item.productId}".` });
-        }
         const primary = Number(product.price) || 0;
         const hasSecondary = product.perOC && Number.isFinite(Number(product.secondaryPrice));
         const secondary = hasSecondary ? Number(product.secondaryPrice) : primary;
@@ -508,9 +556,35 @@ export default async function handler(req, res) {
           recomputedItemsTotal += primary * qty;
         }
       }
-      const shippingCost = (order.orderCategory === "keys" && order.selectedShipping)
-        ? Math.max(0, Number(order.selectedShipping.cost) || Number(order.selectedShipping.price) || 0)
-        : 0;
+      // Shipping cost is derived from the catalog, never trusted from the
+      // client. Mirrors calcShippingCost in App.jsx: start from the option's
+      // own cost and take the highest per-product override across the cart.
+      // (Note: plan.keysShipping is a legacy field, migrated to zeros and no
+      // longer the source of truth — shippingOptions is.)
+      let shippingCost = 0;
+      if (order.orderCategory === "keys" && order.selectedShipping) {
+        const opts = plan.shippingOptions || [];
+        const opt  = opts.find(o => o.id === order.selectedShipping.id);
+        if (!opt) {
+          return res.status(400).json({ error: "Invalid order: unknown shipping option." });
+        }
+        const base = Math.max(0, Number(opt.cost ?? opt.price) || 0);
+        shippingCost = order.items.reduce((max, it) => {
+          const override = plan.products?.find(p => p.id === it.productId)?.shippingCosts?.[opt.id];
+          const c = (override === undefined || override === null)
+            ? base
+            : Math.max(0, Number(override) || 0);
+          return Math.max(max, c);
+        }, base);
+        // Persist the server-derived figures — the export, invoices and emails
+        // all read these back.
+        order.selectedShipping = {
+          ...order.selectedShipping,
+          name: opt.name ?? order.selectedShipping.name,
+          cost: shippingCost,
+          requiresAddress: opt.requiresAddress !== false,
+        };
+      }
       const recomputedTotal = Math.round((recomputedItemsTotal + shippingCost) * 100) / 100;
       if (Math.abs(recomputedTotal - order.total) > 0.01) {
         return res.status(400).json({

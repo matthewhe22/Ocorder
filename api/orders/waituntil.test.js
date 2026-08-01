@@ -11,7 +11,12 @@ import { makeReq, makeRes } from "../../test/request-factory.js";
 const h = vi.hoisted(() => ({ sendMail: vi.fn(), captured: [] }));
 
 vi.mock("../_lib/store.js", () => ({
-  readData:           vi.fn(async () => ({ orders: [], strataPlans: [] })),
+  // A keys order is priced from the plan catalog, so the fixture must carry
+  // the building the order references.
+  readData:           vi.fn(async () => ({ orders: [], strataPlans: [
+    { id: "SP1", name: "B", active: true, shippingOptions: [],
+      products: [{ id: "K3", name: "Garage Remote", category: "keys", price: 0 }] },
+  ] })),
   writeData:          vi.fn(async () => {}),
   readConfig:         vi.fn(async () => ({
     smtp: { host: "smtp.example.com", user: "u", pass: "p" },

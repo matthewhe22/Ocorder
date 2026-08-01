@@ -7,7 +7,7 @@
 // so we disable the built-in body parser and read the stream manually.
 
 import Stripe from "stripe";
-import { readData, writeData, readConfig, readAuthority, cors, withOrderLock, tryClaimStripeEvent } from "../_lib/store.js";
+import { readData, writeData, readConfig, readAuthority, cors, withOrderLock, tryClaimStripeEvent, releaseStripeEvent } from "../_lib/store.js";
 import { buildOrderEmailHtml, buildCustomerEmailHtml, createTransporter } from "../_lib/email.js";
 import { isSharePointEnabled, uploadOrderDocs, pushAuditOnce } from "../_lib/sharepoint.js";
 import { generateOrderPdf, generateReceiptPdf } from "../_lib/pdf.js";
@@ -167,6 +167,10 @@ export default async function handler(req, res) {
     });
   } catch (e) {
     console.error(`Stripe webhook: lock/write failed for ${orderId}:`, e.message);
+    // The payment was NOT recorded, so give the event ID back before asking
+    // Stripe to retry — otherwise the retry short-circuits as a duplicate and
+    // the charge is never reflected on the order.
+    await releaseStripeEvent(event.id);
     return res.status(503).json({ error: "Could not process order — please retry." });
   }
   if (lockResult.missing) {

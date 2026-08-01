@@ -9,7 +9,7 @@
 
 import { waitUntil } from "@vercel/functions";
 import { createHash, timingSafeEqual } from "node:crypto";
-import { readData, readOrder, writeData, readConfig, validToken, validAdminToken, extractToken, cors, readAuthority, writeCertificate, readCertificate, withOrderLock, rateLimit, clientIp, KV_AVAILABLE } from "../../_lib/store.js";
+import { readData, readOrder, writeData, readConfig, validToken, validAdminToken, verifyToken, extractToken, cors, readAuthority, writeCertificate, readCertificate, withOrderLock, rateLimit, clientIp, KV_AVAILABLE } from "../../_lib/store.js";
 import { uploadToSharePoint, SHAREPOINT_ENABLED, isSharePointEnabled, uploadOrderDocs, sanitiseSegment, pushAuditOnce } from "../../_lib/sharepoint.js";
 import { buildOrderEmailHtml, buildCustomerEmailHtml, buildPiqPaymentEmailHtml, createTransporter } from "../../_lib/email.js";
 import { generateOrderPdf, generateReceiptPdf } from "../../_lib/pdf.js";
@@ -467,10 +467,12 @@ export default async function handler(req, res) {
     const token = extractToken(req);
     if (!(await validAdminToken(token))) return res.status(401).json({ error: "Not authenticated." });
 
-    const { status, note } = req.body || {};
+    const { status, note, refund } = req.body || {};
     if (!status) return res.status(400).json({ error: "status is required." });
     // Must match production server.js status enum exactly
     if (!VALID_STATUSES.includes(status)) return res.status(400).json({ error: `Invalid status: "${status}".` });
+
+    const actor = (await verifyToken(token))?.user || "admin";
 
     try {
       const result = await withOrderLock(id, async () => {
@@ -483,6 +485,29 @@ export default async function handler(req, res) {
         if (note) auditEntry.note = note;
         data.orders[idx].auditLog = [...(data.orders[idx].auditLog || []), auditEntry];
         if (status === "Cancelled" && note) data.orders[idx].cancelReason = note;
+
+        // Refund metadata: only accepted alongside a cancellation, whitelisted
+        // and type-checked. The cancel modal has always sent this; it used to
+        // be dropped on the floor here, so the amount/method/reference an admin
+        // recorded survived only as an optimistic client-side merge and
+        // vanished on the next page load — leaving no evidence a refund had
+        // been issued. Mirrors server.js.
+        if (status === "Cancelled" && refund && typeof refund === "object") {
+          const ALLOWED_METHODS = ["none", "manual", "bank", "stripe", "payid", "card"];
+          const cleanedRefund = {
+            amount: typeof refund.amount === "number" && refund.amount >= 0 ? Math.round(refund.amount * 100) / 100 : 0,
+            method: ALLOWED_METHODS.includes(refund.method) ? refund.method : "none",
+            reference: typeof refund.reference === "string" ? refund.reference.slice(0, 200) : "",
+            ts: new Date().toISOString(),
+            by: actor,
+          };
+          data.orders[idx].refund = cleanedRefund;
+          data.orders[idx].auditLog.push({
+            ts: cleanedRefund.ts,
+            action: "Refund recorded",
+            note: `${cleanedRefund.method} $${cleanedRefund.amount.toFixed(2)}${cleanedRefund.reference ? ` (ref: ${cleanedRefund.reference})` : ""}`,
+          });
+        }
 
         await writeData(data);
         return { ok: true };

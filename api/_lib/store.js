@@ -472,12 +472,26 @@ const ORDER_IDS_KEY     = DEMO_MODE ? "demo:order-ids"      : "tocs:order-ids";
 const LEGACY_BACKUP_KEY = DEMO_MODE ? "demo:data:pre-split" : "tocs:data:pre-split";
 const orderKey = (id) => (DEMO_MODE ? "demo:order:" : "tocs:order:") + id;
 
-// Per-warm-instance snapshot of what we last read/wrote, used by writeData's
-// diff. Handlers follow read-modify-write within one invocation, so the
-// snapshot is fresh when the diff runs.
-let _seenOrders    = new Map(); // order id -> JSON string
-let _seenIds       = null;      // ids array as last read/written
-let _seenPlansJson = null;
+// Snapshot of what a given read returned, used by writeData's diff to work out
+// which orders actually changed.
+//
+// This MUST be per-dataset, never per-instance. A warm Node instance serves
+// concurrent invocations (Fluid Compute, and any `waitUntil` work that outlives
+// its response), so module-level snapshot state gets overwritten by whichever
+// request read last. A writer would then diff its own orders against ANOTHER
+// request's snapshot, decide that untouched orders had "changed", and write its
+// stale copies over the other request's fresh ones — silently reverting e.g. a
+// confirmed payment when an admin updated an unrelated order.
+//
+// Keying the snapshot on the object readData() handed back ties it to one
+// read-modify-write cycle, so concurrent cycles can no longer see each other's
+// baselines. WeakMap so a dataset that goes out of scope is collectable.
+const _snapshots = new WeakMap(); // dataset object -> { orders: Map, ids, plansJson }
+
+function rememberSnapshot(data, orders, ids, plansJson) {
+  _snapshots.set(data, { orders, ids, plansJson });
+  return data;
+}
 
 function defaultData() {
   return structuredClone(DEMO_MODE ? DEMO_DEFAULT_DATA : DEFAULT_DATA);
@@ -539,8 +553,7 @@ export async function readData() {
     ids = await kvGet(ORDER_IDS_KEY);
     if (ids === null) {
       // Fresh install (or no KV at all) — defaults, nothing persisted yet.
-      _seenOrders = new Map(); _seenIds = []; _seenPlansJson = null;
-      return defaultData();
+      return rememberSnapshot(defaultData(), new Map(), [], null);
     }
   }
 
@@ -561,10 +574,7 @@ export async function readData() {
     try { await kvSet(PLANS_KEY, strataPlans); } catch { /* best-effort */ }
   }
 
-  _seenOrders = seen;
-  _seenIds = ids;
-  _seenPlansJson = JSON.stringify(strataPlans);
-  return { strataPlans, orders };
+  return rememberSnapshot({ strataPlans, orders }, seen, ids, JSON.stringify(strataPlans));
 }
 
 // Fast path for handlers that need ONE order (e.g. the public /track lookup):
@@ -575,7 +585,9 @@ export async function readOrder(orderId) {
   const o = await kvGet(orderKey(orderId));
   if (o) {
     if (!o.status) o.status = "Pending Payment";
-    _seenOrders.set(orderId, JSON.stringify(o));
+    // Deliberately does NOT seed any writeData snapshot: this returns a bare
+    // order, not a dataset, and a snapshot that isn't tied to one
+    // read-modify-write cycle is exactly what corrupted concurrent writes.
     return o;
   }
   const d = await readData();
@@ -587,40 +599,50 @@ export async function writeData(d) {
   const plans  = d.strataPlans || [];
   const dIds   = orders.map(o => o.id);
 
+  // The baseline this dataset was read against. A caller that hand-built a
+  // dataset instead of using readData() has no baseline, so we can't tell what
+  // changed — fall back to persisting everything it handed us.
+  const snap = _snapshots.get(d);
+  if (!snap) {
+    console.warn("[store] writeData called with a dataset that did not come from readData() — writing all orders (no change baseline).");
+  }
+  const seenOrders = snap ? snap.orders : new Map();
+  const seenIds    = snap ? snap.ids    : null;
+
   const ops = [];
   const plansJson = JSON.stringify(plans);
-  if (plansJson !== _seenPlansJson) {
-    ops.push(kvSet(PLANS_KEY, plans).then(() => { _seenPlansJson = plansJson; }));
+  if (plansJson !== (snap ? snap.plansJson : null)) {
+    ops.push(kvSet(PLANS_KEY, plans).then(() => { if (snap) snap.plansJson = plansJson; }));
   }
   for (const o of orders) {
     const j = JSON.stringify(o);
-    if (_seenOrders.get(o.id) !== j) {
-      ops.push(kvSet(orderKey(o.id), o).then(() => { _seenOrders.set(o.id, j); }));
+    if (seenOrders.get(o.id) !== j) {
+      ops.push(kvSet(orderKey(o.id), o).then(() => { seenOrders.set(o.id, j); }));
     }
   }
   // Orders we deleted relative to our read snapshot (NOT relative to the live
   // index — another instance may have added orders we never saw).
   const dIdSet = new Set(dIds);
-  const removed = (_seenIds || []).filter(id => !dIdSet.has(id));
+  const removed = (seenIds || []).filter(id => !dIdSet.has(id));
   for (const id of removed) {
-    ops.push(kvDel(orderKey(id)).then(() => { _seenOrders.delete(id); }));
+    ops.push(kvDel(orderKey(id)).then(() => { seenOrders.delete(id); }));
   }
   await Promise.all(ops);
 
   // Index update: merge with the LIVE index under a short lock so two
   // instances creating different orders concurrently can't lose each other's
   // additions (the old whole-blob write lost far more in that race).
-  const sameAsSeen = _seenIds !== null
-    && _seenIds.length === dIds.length
-    && _seenIds.every((v, i) => v === dIds[i]);
+  const sameAsSeen = seenIds !== null
+    && seenIds.length === dIds.length
+    && seenIds.every((v, i) => v === dIds[i]);
   if (!sameAsSeen) {
     await withLock("order-index", async () => {
       const fresh = (await kvGet(ORDER_IDS_KEY)) || [];
-      const known = new Set([...dIds, ...(_seenIds || []), ...removed]);
+      const known = new Set([...dIds, ...(seenIds || []), ...removed]);
       const others = fresh.filter(id => !known.has(id)); // added by other instances
       const merged = [...others, ...dIds];
       await kvSet(ORDER_IDS_KEY, merged);
-      _seenIds = merged;
+      if (snap) snap.ids = merged;
     });
   }
 }
@@ -635,9 +657,14 @@ export async function replaceData(d) {
   await Promise.all(orders.map(o => kvSet(orderKey(o.id), o)));
   await kvSet(PLANS_KEY, d.strataPlans || []);
   await kvSet(ORDER_IDS_KEY, orders.map(o => o.id));
-  _seenOrders = new Map(orders.map(o => [o.id, JSON.stringify(o)]));
-  _seenIds = orders.map(o => o.id);
-  _seenPlansJson = JSON.stringify(d.strataPlans || []);
+  // Rebase this dataset's snapshot so a later writeData(d) on the same object
+  // diffs against what was just persisted rather than re-writing everything.
+  rememberSnapshot(
+    d,
+    new Map(orders.map(o => [o.id, JSON.stringify(o)])),
+    orders.map(o => o.id),
+    JSON.stringify(d.strataPlans || []),
+  );
 }
 
 // ── Config helpers ────────────────────────────────────────────────────────────
@@ -937,5 +964,29 @@ export async function tryClaimStripeEvent(eventId) {
   } catch (err) {
     console.error("tryClaimStripeEvent error:", err.message);
     return true; // fall open — better to risk a duplicate than reject a valid event
+  }
+}
+
+/**
+ * Release a claim taken by tryClaimStripeEvent when processing did NOT complete.
+ *
+ * The claim is taken before the work runs, so without this a transient failure
+ * (lock contention with the stripe-confirm redirect, a Redis blip) permanently
+ * consumed the event: the handler returned 503, Stripe retried, and every retry
+ * short-circuited as an already-processed duplicate. A genuinely charged
+ * customer could then sit in "Awaiting Stripe Payment" forever, because the
+ * only other path that marks the order Paid is the browser redirect the
+ * customer may never complete.
+ *
+ * Only call this on a failed attempt — never after the side effects landed.
+ */
+export async function releaseStripeEvent(eventId) {
+  if (!KV_AVAILABLE || !eventId || typeof eventId !== "string") return;
+  try {
+    const client = await getClient();
+    await client.del(`tocs:stripe:event:${eventId}`);
+  } catch (err) {
+    // Non-fatal: the claim expires on its own TTL, and Stripe retries for days.
+    console.error("releaseStripeEvent error:", err.message);
   }
 }

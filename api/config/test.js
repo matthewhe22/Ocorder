@@ -1,6 +1,6 @@
 // POST /api/config/test?service=email|sharepoint — Admin: test SMTP or SharePoint config
 // Merged from test-email.js and test-sharepoint.js to stay within Vercel Hobby 12-function limit.
-import { readConfig, validToken, extractToken, cors } from "../_lib/store.js";
+import { readConfig, validAdminToken, extractToken, cors } from "../_lib/store.js";
 import { createTransporter } from "../_lib/email.js";
 import { ClientSecretCredential } from "@azure/identity";
 
@@ -9,8 +9,11 @@ export default async function handler(req, res) {
   if (req.method === "OPTIONS") return res.status(200).end();
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed." });
 
+  // validAdminToken, not validToken: this endpoint makes the server open an
+  // outbound authenticated connection using stored secrets, which is a write-
+  // grade capability. validToken also accepts the read-only SERVICE_API_TOKEN.
   const token = extractToken(req);
-  if (!(await validToken(token))) return res.status(401).json({ error: "Not authenticated." });
+  if (!(await validAdminToken(token))) return res.status(401).json({ error: "Not authenticated." });
 
   const service = req.query?.service || req.body?.service;
 
@@ -20,12 +23,27 @@ export default async function handler(req, res) {
     const cfg  = await readConfig();
 
     const MASKED = "••••••••";
+    const suppliedPass = (body.smtp?.pass && body.smtp.pass !== MASKED) ? body.smtp.pass : null;
     const smtp = {
       host: body.smtp?.host || cfg.smtp?.host,
       port: Number(body.smtp?.port || cfg.smtp?.port) || 2525,
       user: body.smtp?.user || cfg.smtp?.user,
-      pass: (body.smtp?.pass && body.smtp.pass !== MASKED) ? body.smtp.pass : cfg.smtp?.pass,
+      pass: suppliedPass ?? cfg.smtp?.pass,
     };
+
+    // The stored password may only ever be sent to the stored host/user pair.
+    // Otherwise `{"smtp":{"host":"attacker.example"}}` would make the server
+    // AUTH to an attacker's listener with the real production credentials,
+    // handing them over in the SMTP handshake. Testing a different host is
+    // still supported — the caller just has to supply its password too.
+    const usesStoredPass = !suppliedPass;
+    const hostChanged = !!body.smtp?.host && body.smtp.host !== cfg.smtp?.host;
+    const userChanged = !!body.smtp?.user && body.smtp.user !== cfg.smtp?.user;
+    if (usesStoredPass && (hostChanged || userChanged)) {
+      return res.status(400).json({
+        error: "Enter the SMTP password to test a different host or username. The saved password is only used with the saved host and username.",
+      });
+    }
     const toEmail = body.orderEmail || cfg.orderEmail || "Orders@tocs.co";
 
     if (!smtp.host || !smtp.user || !smtp.pass) {
