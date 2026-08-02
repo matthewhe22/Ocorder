@@ -11,19 +11,21 @@ date range, and was unusable in formulas. Cells now carry a real date value with
 a `dd/mm/yyyy` number format, so the column displays exactly as before while
 sorting, filtering and calculating correctly.
 
-### The calendar day is now resolved in Australian time
+### The calendar day is now resolved in Melbourne time
 The old string came out as the **UTC** day, purely because Vercel runs UTC and
-no timezone was specified. The rest of the server-side stack already formats
-order dates as `Australia/Sydney` (`pdf.js`, `email.js`), and the admin order
-list renders them in the viewer's local timezone — the same day. The export was
-the odd one out, and an order placed between 9am and 10am Australian time
-appeared in it as the **previous day**, disagreeing with both its own invoice
-and the admin list.
+no timezone was specified. The export was the odd one out: an order placed
+between 9am and 10am local time appeared in it as the **previous day**,
+disagreeing with both its own invoice and the admin order list.
 
-Dates are built via `Date.UTC` from the Australian calendar day, so the serial
+The zone is `Australia/Melbourne`. `pdf.js` and `email.js` name the same zone
+`Australia/Sydney` — identical offset and DST rules, verified to agree on the
+calendar day for all 17,520 hourly instants across 2025–2026 — so all three
+outputs report the same day.
+
+Dates are built via `Date.UTC` from the Melbourne calendar day, so the serial
 Excel stores is that exact day regardless of the exporting server's timezone
-(verified identical under UTC, Australia/Sydney, America/New_York, Asia/Kolkata
-and Pacific/Auckland, including across a DST boundary).
+(verified identical under UTC, Australia/Melbourne, America/New_York,
+Asia/Kolkata and Pacific/Auckland, including across a DST boundary).
 
 **Expect some rows to move by one day** compared with a previously downloaded
 export — those are the early-morning orders that were previously dated a day

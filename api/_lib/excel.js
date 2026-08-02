@@ -53,16 +53,16 @@ const qtyOf = it => Math.max(1, Math.floor(Number(it?.qty) || 1));
 // chronologically, filtered by date range, or used in a formula.
 //
 // Two things matter for writing a real date. First, the calendar day is
-// resolved in Australian time rather than the server's — the rest of the
-// server-side stack already formats order dates as Australia/Sydney (pdf.js,
-// email.js), and the admin order list renders them in the viewer's local
-// timezone, which is the same. The old string came out as the UTC day purely
-// because Vercel runs UTC with no timeZone option, so an order placed late
-// evening in Australia showed one day on its invoice and the day before in
-// this export. Second, the value is built with Date.UTC so the serial Excel
-// stores is exactly that calendar day, whatever timezone the exporting server
-// happens to be in — ExcelJS converts using the UTC value.
-const AU_TIME_ZONE = 'Australia/Sydney';
+// resolved in local Melbourne time rather than the server's. The old string
+// came out as the UTC day purely because Vercel runs UTC with no timeZone
+// option, so an order placed between 9am and 10am local time showed the
+// previous day here while its own invoice and the admin order list showed the
+// correct one. (pdf.js and email.js name this zone Australia/Sydney; it is the
+// same offset and the same DST rules, so all three agree on the day.) Second,
+// the value is built with Date.UTC so the serial Excel stores is exactly that
+// calendar day, whatever timezone the exporting server happens to be in —
+// ExcelJS converts using the UTC value.
+const AU_TIME_ZONE = 'Australia/Melbourne';
 const auDateFormat = new Intl.DateTimeFormat('en-CA', {
   timeZone: AU_TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit',
 });

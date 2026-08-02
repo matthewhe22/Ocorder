@@ -92,11 +92,10 @@ describe("generateOrderListExcel", () => {
     expect(c.numFmt).toBe("dd/mm/yyyy");
   });
 
-  it("resolves the calendar day in Australian time, matching invoices and emails", async () => {
-    // 14:30 UTC on 1 July is already 2 July in Australia. The rest of the
-    // server-side stack (pdf.js, email.js) formats order dates as
-    // Australia/Sydney, and the admin list renders them in the viewer's local
-    // timezone — the export used to disagree with both by showing the UTC day.
+  it("resolves the calendar day in Melbourne time, matching invoices and emails", async () => {
+    // 14:30 UTC on 1 July is already 2 July in Melbourne. The export used to
+    // show the UTC day, disagreeing with the order's own invoice and with the
+    // admin order list.
     const orders = [{
       id: "TOCS-TZ", date: "2026-07-01T14:30:00.000Z", orderCategory: "oc",
       status: "Issued", payment: "bank", total: 10, contactInfo: { name: "T" },
