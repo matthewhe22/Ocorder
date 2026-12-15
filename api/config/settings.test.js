@@ -414,3 +414,20 @@ describe("/api/config/settings — closureNotice", () => {
     expect(res._body.error).toMatch(/after/);
   });
 });
+
+describe("/api/config/settings — closureNotice save response", () => {
+  beforeEach(() => { seedConfig(BASE_CONFIG); storedConfig = null; });
+
+  it("POST echoes the stored (cleaned) closure notice so the admin form can show it", async () => {
+    const res = makeRes();
+    await handler(makeReq({ method: "POST", body: { closureNotice: { enabled: true, title: "  Closed <until> Jan \x07 " } } }), res);
+    expect(res._status).toBe(200);
+    expect(res._body.closureNotice).toEqual({ enabled: true, title: "Closed <until> Jan", message: "", startsAt: "", endsAt: "" });
+  });
+
+  it("POST without closureNotice does not include it in the response", async () => {
+    const res = makeRes();
+    await handler(makeReq({ method: "POST", body: { orderEmail: "a@b.co" } }), res);
+    expect(res._body).toEqual({ ok: true });
+  });
+});

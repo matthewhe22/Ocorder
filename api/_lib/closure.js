@@ -19,13 +19,13 @@ export const DEFAULT_CLOSURE_TITLE   = "Holiday Office Closure";
 export const DEFAULT_CLOSURE_MESSAGE =
   "Our office is closed for the holiday period. OC certificate orders cannot be placed until we reopen. We apologise for any inconvenience.";
 
-// Strip control characters (keep newlines/tabs in the message body) and
-// angle brackets — the text is rendered as React text, but it also passes
-// through other surfaces and we never want markup in it.
+// Strip control characters (keeping newlines/tabs in the message body). The
+// text is only ever rendered as React text or placed in a JSON error string,
+// so ordinary characters such as "<", ">" and "&" are kept as typed.
 function cleanText(v, max, allowNewlines) {
   if (typeof v !== "string") return "";
-  const re = allowNewlines ? /[\x00-\x08\x0b-\x1f\x7f<>]/g : /[\x00-\x1f\x7f<>]/g;
-  return v.replace(re, "").replace(/\r\n?/g, "\n").trim().slice(0, max);
+  const re = allowNewlines ? /[\x00-\x08\x0b-\x1f\x7f]/g : /[\x00-\x1f\x7f]/g;
+  return v.replace(/\r\n?/g, "\n").replace(re, "").trim().slice(0, max);
 }
 
 function parseInstant(v) {
@@ -105,7 +105,12 @@ export function publicClosureNotice(cfg, now = Date.now()) {
 }
 
 // The error customers see if they try to place an OC order during closure.
-export function closureOrderError(cfg) {
-  const n = publicClosureNotice(cfg) || { title: DEFAULT_CLOSURE_TITLE, message: DEFAULT_CLOSURE_MESSAGE };
-  return `${n.title}: ${n.message}`;
+// `now` is passed through so the text matches the isClosureActive() decision
+// even if the window boundary passes between the two calls.
+export function closureOrderError(cfg, now = Date.now()) {
+  const n = publicClosureNotice(cfg, now);
+  const c = readClosureNotice(cfg);
+  const title   = n?.title   || c.title   || DEFAULT_CLOSURE_TITLE;
+  const message = n?.message || c.message || DEFAULT_CLOSURE_MESSAGE;
+  return `Your order has not been placed. ${title}: ${message}`;
 }

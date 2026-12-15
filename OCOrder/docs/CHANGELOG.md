@@ -2,6 +2,29 @@
 
 ---
 
+## 2026-12-15 — Office closure notice: review fixes
+
+These fixes come from a code review, a UI/UX review, and admin and customer test passes.
+
+### Visitors can no longer get back into an OC order during a closure
+- **One guard for every route.** While the closure is active, any OC order in progress is stopped: the OC cart is cleared and the visitor is sent back to step 1. This covers the header Cart button, browser Back/Forward, a tab opened before the closure, and a 403 at checkout. Step 1 then explains: "Your OC certificate order has not been placed… No payment is needed — please don't transfer any money… You can still order keys, fobs and remotes."
+- **Saved OC carts are kept, not restored.** A cart saved before the closure isn't brought back while it's active. The draft stays in localStorage so it can be restored after the office reopens.
+- **Clearer 403 message.** It now begins "Your order has not been placed." The message also keeps the admin's text if the closure window ends between the check and building the message.
+- **Open tabs pick up changes.** A tab that stays open notices the closure starting or ending. `/api/config/public` is re-read when the tab gets focus or becomes visible, when the visitor returns to step 1, and every 5 minutes, with a 30-second throttle.
+
+### Admin panel can no longer mislead
+- **Badge shows what's live.** The status badge ("Live: …") now reflects the **saved** setting, not unsaved edits. An "Unsaved changes" warning explains that the Save Settings button further down doesn't save this section.
+- **Text kept as typed.** `<`, `>` and `&` are no longer stripped; only control characters are removed. The save response returns the stored notice, so the form and preview show exactly what visitors see.
+- **Failed loads can't wipe the notice.** If the panel fails to load, it shows an error and a Try again button with no Save button. A 401 signs the admin out.
+- **Dates set but switched off.** The badge reads "Off — dates set but not switched on", and the form shows a warning.
+- **Reminder on every admin tab.** While the closure is live, a reminder shows the reopen date, or warns that no reopen date is set. It has a Manage link to Settings.
+
+### Tests
+- **Order tests check real success.** The "not blocked" tests now confirm that an OC order succeeds (200), not only that the closure didn't refuse it.
+- **New tests:** the "not placed" wording, the window-boundary race, ordinary characters being kept, and the settings save returning the stored notice.
+
+---
+
 ## 2026-12-15 — Holiday office closure notice
 
 ### What it does

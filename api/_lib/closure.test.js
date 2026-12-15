@@ -50,8 +50,13 @@ describe("publicClosureNotice", () => {
     const n = publicClosureNotice(cfg({ enabled: true, title: "Closed", message: "Back soon", endsAt: new Date(T1).toISOString(), startsAt: "" }), T0);
     expect(n).toEqual({ title: "Closed", message: "Back soon", endsAt: new Date(T1).toISOString() });
   });
-  it("closureOrderError includes title and message", () => {
-    expect(closureOrderError(cfg({ enabled: true, title: "Closed", message: "Back 6 Jan" }))).toBe("Closed: Back 6 Jan");
+  it("closureOrderError says the order was not placed and includes title and message", () => {
+    expect(closureOrderError(cfg({ enabled: true, title: "Closed", message: "Back 6 Jan" }))).toBe("Your order has not been placed. Closed: Back 6 Jan");
+  });
+  it("closureOrderError keeps the admin's text even if the window ends between check and message", () => {
+    const c = cfg({ enabled: true, title: "Closed", message: "Back soon", endsAt: new Date(T1).toISOString() });
+    expect(closureOrderError(c, T1 - 1)).toBe("Your order has not been placed. Closed: Back soon");
+    expect(closureOrderError(c, T1 + 1)).toBe("Your order has not been placed. Closed: Back soon");
   });
 });
 
@@ -67,10 +72,10 @@ describe("mergeClosureNotice", () => {
     expect(r.value.startsAt).toBe("");
     expect(r.value.endsAt).toBe("2027-01-04T22:00:00.000Z");
   });
-  it("strips control characters and angle brackets but keeps message newlines", () => {
-    const r = mergeClosureNotice({}, { title: "Clo\r\nsed <b>", message: "Line 1\r\nLine 2 <script>\x07" });
-    expect(r.value.title).toBe("Closed b");
-    expect(r.value.message).toBe("Line 1\nLine 2 script");
+  it("strips control characters but keeps message newlines and ordinary characters", () => {
+    const r = mergeClosureNotice({}, { title: "Clo\r\nsed <b>", message: "Line 1\r\nLine 2 Fees < $100 & > $50\x07" });
+    expect(r.value.title).toBe("Closed <b>");
+    expect(r.value.message).toBe("Line 1\nLine 2 Fees < $100 & > $50");
   });
   it.each([
     [{ enabled: "true" }, /enabled/],

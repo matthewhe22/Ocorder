@@ -368,8 +368,9 @@ export default async function handler(req, res) {
     // left open from before the closure (or a direct POST) can't slip through.
     // Keys/fob orders are unaffected. In-flight Stripe checkouts created before
     // the closure still confirm via stripe-confirm / the webhook.
-    if (order.orderCategory === "oc" && isClosureActive(cfg)) {
-      return res.status(403).json({ error: closureOrderError(cfg), code: "OFFICE_CLOSED" });
+    const closureNow = Date.now();
+    if (order.orderCategory === "oc" && isClosureActive(cfg, closureNow)) {
+      return res.status(403).json({ error: closureOrderError(cfg, closureNow), code: "OFFICE_CLOSED" });
     }
 
     // A payment method the admin has switched off in Settings must be refused

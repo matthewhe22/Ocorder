@@ -958,6 +958,23 @@ export default function App() {
   const [stripeOrderId, setStripeOrderId] = useState(null);
   const [stripeCancelled, setStripeCancelled] = useState(false);
   const [currentPath, setCurrentPath] = useState(() => window.location.pathname);
+  // Set when an OC order in progress was stopped by the holiday office
+  // closure, so step 1 can explain that nothing was placed.
+  const [closureInterrupted, setClosureInterrupted] = useState(false);
+  const ocClosed = !!pubConfig?.closureNotice;
+
+  // Re-read /api/config/public so a tab left open notices the office closure
+  // starting or ending. Throttled; `force` bypasses the throttle. Keeps the
+  // same object when nothing changed so dependent effects don't re-run.
+  const lastPubFetchRef = useRef(0);
+  const refreshPubConfig = useCallback((force = false) => {
+    if (!force && Date.now() - lastPubFetchRef.current < 30_000) return;
+    lastPubFetchRef.current = Date.now();
+    fetch("/api/config/public", { cache: "no-store" })
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => { if (d) setPubConfig(prev => (prev && JSON.stringify(prev) === JSON.stringify(d) ? prev : d)); })
+      .catch(() => {});
+  }, []);
 
   // Load persisted data from server on mount
   useEffect(() => {
@@ -967,7 +984,7 @@ export default function App() {
     const dataHeaders = savedTok ? { "Authorization": "Bearer " + savedTok } : {};
     Promise.all([
       fetch("/api/data", { headers: dataHeaders }).then(r => { if (!r.ok) throw new Error(); return r.json(); }).then(d => setData(d)).catch(() => {}),
-      fetch("/api/config/public").then(r => r.json()).then(d => setPubConfig(d)).catch(() => {}),
+      (lastPubFetchRef.current = Date.now(), fetch("/api/config/public").then(r => r.json()).then(d => setPubConfig(d)).catch(() => {})),
     ]).finally(() => setAppLoading(false));
     // Detect Stripe payment redirect: /complete?orderId=xxx&stripeOk=1
     const params = new URLSearchParams(window.location.search);
@@ -1096,6 +1113,13 @@ export default function App() {
     const saved = loadCartFor(selPlan);
     cartHydratedRef.current = selPlan;
     if (!saved) return;
+    // During the holiday office closure, don't bring back an OC draft: it
+    // would put the visitor straight back into an order that can't be placed.
+    // The draft stays in localStorage (see the save effect) for after reopening.
+    if (ocClosed && saved.orderCategory !== "keys") {
+      if (saved.contact && typeof saved.contact === "object") setContact(c => ({ ...c, ...saved.contact }));
+      return;
+    }
     if (Array.isArray(saved.cart) && saved.cart.length > 0) {
       const reconciled = reconcileCartWithCatalog(saved.cart, plan.products);
       if (reconciled.length > 0) setCart(reconciled);
@@ -1106,13 +1130,16 @@ export default function App() {
     if (saved.payMethod) setPayMethod(saved.payMethod);
     // plan.products is a dependency because hydration is deferred until the
     // catalog arrives; the ref guard keeps this to a single restore.
-  }, [selPlan, plan?.products]);
+  }, [selPlan, plan?.products, ocClosed]);
 
   useEffect(() => {
     if (!selPlan) return;
     // Only persist while the wizard is active (steps 2–4); after submit the
     // entry is cleared explicitly by reset().
     if (step >= 5) return;
+    // While OC ordering is closed, only persist keys drafts so a saved OC
+    // cart survives the closure instead of being overwritten with nothing.
+    if (ocClosed && orderCategory !== "keys") return;
     // Debounced: this effect re-runs on every contact-form keystroke, and a
     // synchronous JSON.stringify + localStorage.setItem per keystroke adds
     // measurable input latency on low-end devices.
@@ -1120,7 +1147,38 @@ export default function App() {
       saveCartFor(selPlan, { cart, contact, selectedShipping, orderCategory, payMethod });
     }, 300);
     return () => clearTimeout(t);
-  }, [selPlan, step, cart, contact, selectedShipping, orderCategory, payMethod]);
+  }, [selPlan, step, cart, contact, selectedShipping, orderCategory, payMethod, ocClosed]);
+
+  // ── Holiday office closure guard ───────────────────────────────────────────
+  // Whatever route got the visitor here (header Cart button, browser
+  // back/forward, a tab opened before the closure, a 403 at checkout), an OC
+  // order can't continue while the closure is active: drop the OC cart and
+  // return to step 1, where the visitor is told the order was not placed.
+  useEffect(() => {
+    if (!ocClosed || step >= 6 || orderCategory === "keys") return;
+    const hadOcOrder = orderCategory === "oc" && (cart.length > 0 || step > 1);
+    if (orderCategory === "oc") { setOrderCategory(null); setCart([]); setSelectedShipping(null); }
+    if (step > 1) setStep(1);
+    if (hadOcOrder) {
+      setClosureInterrupted(true);
+      try { window.scrollTo({ top: 0, behavior: "smooth" }); } catch {}
+    }
+  }, [ocClosed, step, orderCategory, cart.length]);
+  useEffect(() => { if (!ocClosed || orderCategory === "keys") setClosureInterrupted(false); }, [ocClosed, orderCategory]);
+
+  // Notice the closure starting or ending in a tab that stays open.
+  useEffect(() => {
+    const onVisible = () => { if (document.visibilityState === "visible") refreshPubConfig(); };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
+    const iv = setInterval(onVisible, 5 * 60_000);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
+      clearInterval(iv);
+    };
+  }, [refreshPubConfig]);
+  useEffect(() => { if (step === 1 && currentView === "portal") refreshPubConfig(); }, [step, currentView, refreshPubConfig]);
 
   // When lot number or plan changes on an OC order, auto-assign that lot's OCs
   useEffect(() => {
@@ -1183,9 +1241,7 @@ export default function App() {
         const e = await r.json().catch(() => ({}));
         // Office closure switched on after this page loaded: pull the fresh
         // public config so the closure popup/banner appear straight away.
-        if (e.code === "OFFICE_CLOSED") {
-          fetch("/api/config/public").then(rr => rr.json()).then(d => setPubConfig(d)).catch(() => {});
-        }
+        if (e.code === "OFFICE_CLOSED") refreshPubConfig(true);
         throw new Error(e.error || "Order submission failed. Please try again.");
       }
       const returned = await r.json().catch(() => ({}));
@@ -1374,7 +1430,8 @@ export default function App() {
                 shippingCost={shippingCost}
                 stripeConfirming={stripeConfirming} stripeConfirmErr={stripeConfirmErr} stripeOrderId={stripeOrderId}
                 stripeCancelled={stripeCancelled} setStripeCancelled={setStripeCancelled}
-                selectPlan={selectPlan} planFetching={planFetching} appLoading={appLoading} />
+                selectPlan={selectPlan} planFetching={planFetching} appLoading={appLoading}
+                closureInterrupted={closureInterrupted} setClosureInterrupted={setClosureInterrupted} />
             </ErrorBoundary>
           ) : !adminToken ? (
             <ErrorBoundary label="AdminLogin">
@@ -1457,7 +1514,7 @@ function ClosureBanner({ notice, onShowDetails }) {
 }
 
 // ─── PORTAL ───────────────────────────────────────────────────────────────────
-function Portal({ step, setStep, goToStep, plan, selPlan, setSelPlan, lotNumber, setLotNumber, selectedOCs, setSelectedOCs, data, cart, setCart, total, addProd, inCart, order, payMethod, setPayMethod, placeOrder, reset, contact, setContact, lotAuthFile, setLotAuthFile, STEPS, pubConfig, orderCategory, setOrderCategory, selectedShipping, setSelectedShipping, shippingCost, stripeConfirming, stripeConfirmErr, stripeOrderId, stripeCancelled, setStripeCancelled, selectPlan, planFetching, appLoading }) {
+function Portal({ step, setStep, goToStep, plan, selPlan, setSelPlan, lotNumber, setLotNumber, selectedOCs, setSelectedOCs, data, cart, setCart, total, addProd, inCart, order, payMethod, setPayMethod, placeOrder, reset, contact, setContact, lotAuthFile, setLotAuthFile, STEPS, pubConfig, orderCategory, setOrderCategory, selectedShipping, setSelectedShipping, shippingCost, stripeConfirming, stripeConfirmErr, stripeOrderId, stripeCancelled, setStripeCancelled, selectPlan, planFetching, appLoading, closureInterrupted, setClosureInterrupted }) {
   const [search, setSearch] = useState("");
   const [emailTouched, setEmailTouched] = useState(false);
   const [extLinkTarget, setExtLinkTarget] = useState(null); // product with externalUrl awaiting confirm
@@ -1606,6 +1663,19 @@ function Portal({ step, setStep, goToStep, plan, selPlan, setSelPlan, lotNumber,
       )}
       {ocClosed && step < 6 && (
         <ClosureBanner notice={closureNotice} onShowDetails={() => setClosurePopupOpen(true)} />
+      )}
+      {ocClosed && step === 1 && closureInterrupted && (
+        <div role="alert" data-testid="closure-interrupted" style={{ background: "#fef2f2", border: "1px solid #fca5a5", color: "#7f1d1d", borderRadius: "6px", padding: "12px 14px", marginBottom: "1.5rem", display: "flex", gap: "10px", alignItems: "flex-start", fontSize: "0.86rem", lineHeight: 1.55 }}>
+          <span aria-hidden="true" style={{ fontWeight: 700 }}>!</span>
+          <div style={{ flex: 1 }}>
+            <strong>Your OC certificate order has not been placed.</strong>{" "}
+            Online OC certificate ordering is paused for the office closure
+            {closureNotice?.endsAt ? <> until {fmtClosureReopen(closureNotice.endsAt)} (Melbourne time)</> : null}.
+            {" "}No payment is needed — please don't transfer any money for this order. You can still order keys, fobs and remotes.
+          </div>
+          <button type="button" aria-label="Dismiss" onClick={() => setClosureInterrupted(false)}
+            style={{ background: "none", border: "none", color: "#7f1d1d", fontSize: "1.1rem", lineHeight: 1, cursor: "pointer", padding: 2 }}>×</button>
+        </div>
       )}
 
       {/* ── Stripe cancellation banner ── */}
@@ -4278,6 +4348,20 @@ function Admin({ data, setData, adminTab, setAdminTab, adminToken, setAdminToken
         ))}
       </div>
 
+      {pubConfig?.closureNotice && (
+        <div data-testid="admin-closure-reminder" role="status" style={{ background: "#fff7ed", border: "1px solid #fdba74", color: "#7c2d12", borderRadius: "6px", padding: "10px 14px", marginBottom: "1rem", display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap", fontSize: "0.84rem" }}>
+          <span style={{ flex: 1, minWidth: 220 }}>
+            <strong>Office closure notice is live.</strong> Customers can't place OC certificate orders
+            {pubConfig.closureNotice.endsAt
+              ? <> until {fmtClosureReopen(pubConfig.closureNotice.endsAt)} (Melbourne time).</>
+              : <>. <strong>No reopen date is set</strong>, so it stays on until someone switches it off.</>}
+          </span>
+          {adminTab !== "settings" && (
+            <button type="button" className="btn btn-out" style={{ padding: "4px 12px", fontSize: "0.72rem" }} onClick={() => setAdminTab("settings")}>Manage</button>
+          )}
+        </div>
+      )}
+
       {planSaveErr && (
         <div className="alert alert-err" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1rem" }}>
           <span>{planSaveErr}</span>
@@ -6331,44 +6415,73 @@ function localInputToIso(v) {
 function ClosureNoticePanel({ adminToken, setPubConfig, onAuthFail }) {
   const DEF_TITLE = "Holiday Office Closure";
   const DEF_MSG   = "Our office is closed for the holiday period. OC certificate orders cannot be placed until we reopen. We apologise for any inconvenience.";
-  const [cn, setCn] = useState({ enabled: false, title: "", message: "", startsAt: "", endsAt: "" });
+  const EMPTY = { enabled: false, title: "", message: "", startsAt: "", endsAt: "" };
+  const [cn, setCn] = useState(EMPTY);           // the form, as edited
+  const [savedCn, setSavedCn] = useState(EMPTY); // what the server holds (drives the badge)
+  const [loadErr, setLoadErr] = useState("");
+  const [reloadKey, setReloadKey] = useState(0);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving]   = useState(false);
   const [saved, setSaved]     = useState(false);
   const [err, setErr]         = useState("");
   const [preview, setPreview] = useState(false);
 
+  const toForm = (c = {}) => ({
+    enabled:  c.enabled === true,
+    title:    c.title   || "",
+    message:  c.message || "",
+    startsAt: isoToLocalInput(c.startsAt),
+    endsAt:   isoToLocalInput(c.endsAt),
+  });
+
+  // onAuthFail is recreated by the parent on every render; read it through a
+  // ref so the load effect doesn't re-run (and re-fetch) each time.
+  const onAuthFailRef = useRef(onAuthFail);
+  onAuthFailRef.current = onAuthFail;
+
+  // If loading fails, Save stays disabled: saving a blank form would wipe the
+  // stored notice.
   useEffect(() => {
+    let cancelled = false;
+    setLoading(true); setLoadErr("");
     fetch("/api/config/settings", { headers: { "Authorization": "Bearer " + adminToken } })
-      .then(r => r.json())
-      .then(d => {
-        const c = d.closureNotice || {};
-        setCn({
-          enabled:  c.enabled === true,
-          title:    c.title   || "",
-          message:  c.message || "",
-          startsAt: isoToLocalInput(c.startsAt),
-          endsAt:   isoToLocalInput(c.endsAt),
-        });
+      .then(async r => {
+        if (r.status === 401) { onAuthFailRef.current?.(); throw new Error("auth"); }
+        if (!r.ok) throw new Error("http " + r.status);
+        return r.json();
       })
-      .catch(() => {})
-      .finally(() => setLoading(false));
-  }, [adminToken]);
+      .then(d => {
+        if (cancelled) return;
+        const f = toForm(d.closureNotice);
+        setCn(f); setSavedCn(f);
+      })
+      .catch(e => { if (!cancelled && e.message !== "auth") setLoadErr("Couldn't load the office closure settings."); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [adminToken, reloadKey]);
+
+  const dirty = JSON.stringify(cn) !== JSON.stringify(savedCn);
 
   const upd = (k, v) => { setCn(p => ({ ...p, [k]: v })); setSaved(false); setErr(""); };
 
   // Mirrors isClosureActive() in api/_lib/closure.js — display only; the
-  // server is the authority.
-  const now = Date.now();
-  const startMs = cn.startsAt ? Date.parse(localInputToIso(cn.startsAt)) : null;
-  const endMs   = cn.endsAt   ? Date.parse(localInputToIso(cn.endsAt))   : null;
-  const status = !cn.enabled ? { label: "Off", bg: "#f3f4f6", fg: "#4b5563" }
-    : (startMs && now < startMs) ? { label: "Scheduled", bg: "#eff6ff", fg: "#1d4ed8" }
-    : (endMs && now >= endMs)    ? { label: "Ended", bg: "#f3f4f6", fg: "#4b5563" }
-    : { label: "Active — OC ordering blocked", bg: "#fff7ed", fg: "#9a3412" };
+  // server is the authority. Worked out from the SAVED value, so the badge
+  // always says what visitors are getting, not what's been typed.
+  const statusOf = (c) => {
+    const now = Date.now();
+    const startMs = c.startsAt ? Date.parse(localInputToIso(c.startsAt)) : null;
+    const endMs   = c.endsAt   ? Date.parse(localInputToIso(c.endsAt))   : null;
+    if (!c.enabled) return (c.startsAt || c.endsAt)
+      ? { key: "off-dates", label: "Off — dates set but not switched on", bg: "#fef3c7", fg: "#92400e" }
+      : { key: "off", label: "Off", bg: "#f3f4f6", fg: "#4b5563" };
+    if (startMs && now < startMs) return { key: "scheduled", label: "Scheduled", bg: "#eff6ff", fg: "#1d4ed8" };
+    if (endMs && now >= endMs)    return { key: "ended", label: "Ended", bg: "#f3f4f6", fg: "#4b5563" };
+    return { key: "active", label: "Active — OC ordering blocked", bg: "#fff7ed", fg: "#9a3412" };
+  };
+  const status = statusOf(savedCn);
 
   const save = async () => {
-    if (saving) return;
+    if (saving || loadErr) return;
     if (cn.startsAt && cn.endsAt && Date.parse(localInputToIso(cn.endsAt)) <= Date.parse(localInputToIso(cn.startsAt))) {
       setErr("The end date must be after the start date."); return;
     }
@@ -6388,9 +6501,12 @@ function ClosureNoticePanel({ adminToken, setPubConfig, onAuthFail }) {
       if (r.status === 401) { onAuthFail?.(); return; }
       const d = await r.json().catch(() => ({}));
       if (!r.ok) { setErr(d.error || "Save failed."); return; }
+      // Show exactly what the server stored (trimmed/cleaned), not what was typed.
+      const f = d.closureNotice ? toForm(d.closureNotice) : cn;
+      setCn(f); setSavedCn(f);
       setSaved(true); setTimeout(() => setSaved(false), 3500);
       try {
-        const rr = await fetch("/api/config/public");
+        const rr = await fetch("/api/config/public", { cache: "no-store" });
         if (rr.ok) setPubConfig?.(await rr.json());
       } catch {}
     } catch { setErr("Unable to connect to server."); }
@@ -6398,6 +6514,13 @@ function ClosureNoticePanel({ adminToken, setPubConfig, onAuthFail }) {
   };
 
   if (loading) return <div className="panel" style={{ color: "var(--muted)", fontSize: "0.85rem" }}>Loading office closure settings…</div>;
+  if (loadErr) return (
+    <div className="panel" data-testid="closure-settings">
+      <h2 className="section-tt" style={{ marginBottom: "6px" }}>Office Closure Notice</h2>
+      <div role="alert" className="login-err" style={{ marginBottom: "1rem" }}>{loadErr} Nothing has been changed. Try again before making changes.</div>
+      <button className="btn btn-out" onClick={() => setReloadKey(k => k + 1)}>Try again</button>
+    </div>
+  );
 
   const previewNotice = { title: cn.title.trim() || DEF_TITLE, message: cn.message.trim() || DEF_MSG, endsAt: localInputToIso(cn.endsAt) };
 
@@ -6405,7 +6528,10 @@ function ClosureNoticePanel({ adminToken, setPubConfig, onAuthFail }) {
     <div className="panel" data-testid="closure-settings">
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px", marginBottom: "6px" }}>
         <h2 className="section-tt" style={{ margin: 0 }}>Office Closure Notice</h2>
-        <span style={{ fontSize: "0.72rem", fontWeight: 700, padding: "3px 10px", borderRadius: "999px", background: status.bg, color: status.fg }}>{status.label}</span>
+        <span data-testid="closure-status" title="What visitors see right now, based on the saved settings"
+          style={{ fontSize: "0.72rem", fontWeight: 700, padding: "3px 10px", borderRadius: "999px", background: status.bg, color: status.fg }}>
+          Live: {status.label}
+        </span>
       </div>
       <p style={{ fontSize: "0.82rem", color: "var(--muted)", marginBottom: "1.25rem" }}>
         While active, visitors see a popup on the home page and <strong>cannot place OC certificate orders</strong>. Keys / fobs / remotes orders are still accepted, and the admin area is unaffected.
@@ -6442,14 +6568,24 @@ function ClosureNoticePanel({ adminToken, setPubConfig, onAuthFail }) {
         </div>
       </div>
       <p style={{ fontSize: "0.75rem", color: "var(--muted)", marginTop: "-4px", marginBottom: "1.25rem" }}>
-        Times are Melbourne time. Leave both blank to control the notice with the switch only. With dates set, the notice must also be switched on; it then turns itself on at the start and off at the end. The reopen date is shown to visitors.
+        Switch the notice on to show it. Dates are optional (Melbourne time): if you add them, the notice only shows between them, and the reopen date is shown to visitors.
       </p>
 
-      {err && <div className="login-err" style={{ marginBottom: "1rem" }}>{err}</div>}
+      {!cn.enabled && (cn.startsAt || cn.endsAt) && (
+        <div className="alert alert-warn" style={{ marginBottom: "1rem", fontSize: "0.8rem" }}>
+          <Ic n="info" s={13}/> Dates are set but the notice is switched off, so it won't show to visitors. Switch it on to schedule it.
+        </div>
+      )}
+      {dirty && (
+        <div data-testid="closure-unsaved" style={{ background: "#fffbeb", border: "1px solid #fcd34d", color: "#92400e", borderRadius: "6px", padding: "8px 12px", marginBottom: "1rem", fontSize: "0.8rem" }}>
+          <strong>Unsaved changes.</strong> Click <strong>Save closure notice</strong> below. The Save Settings button further down the page does not save this section.
+        </div>
+      )}
+      {err && <div role="alert" className="login-err" style={{ marginBottom: "1rem" }}>{err}</div>}
       <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
         <button className="btn btn-blk" onClick={save} disabled={saving}>{saving ? "Saving…" : "Save closure notice"}</button>
         <button className="btn btn-out" type="button" onClick={() => setPreview(true)}>Preview popup</button>
-        {saved && <span style={{ fontSize: "0.8rem", color: "var(--green)" }}>✓ Saved</span>}
+        <span role="status" aria-live="polite" style={{ fontSize: "0.8rem", color: "var(--green)" }}>{saved ? "✓ Saved" : ""}</span>
       </div>
       {preview && <ClosureNoticeModal notice={previewNotice} onClose={() => setPreview(false)} />}
     </div>

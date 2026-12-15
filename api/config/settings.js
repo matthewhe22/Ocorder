@@ -321,7 +321,9 @@ export default async function handler(req, res) {
         action: "config-updated",
         note:   `${sections.join(", ") || "—"}${secretTouched ? " | secrets changed" : ""}`,
       });
-      return res.status(200).json({ ok: true });
+      // Echo the stored closure notice so the admin panel shows exactly what
+      // was saved (after trimming/cleaning) rather than what was typed.
+      return res.status(200).json({ ok: true, ...(closureNotice !== undefined ? { closureNotice: readClosureNotice(cfg) } : {}) });
     } catch (err) {
       console.error("[settings] save failed:", err.message);
       return res.status(500).json({ error: "Failed to save settings. Please try again." });

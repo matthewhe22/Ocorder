@@ -7,7 +7,12 @@ import { makeReq, makeRes } from "../../test/request-factory.js";
 let config = {};
 const PLANS = [{
   id: "SP1", name: "Harbour View", active: true, shippingOptions: [],
-  products: [{ id: "K3", name: "Garage Remote", category: "keys", price: 110 }],
+  lots: [{ id: "L1", number: "1", ownerCorps: ["OC-A"] }],
+  ownerCorps: { "OC-A": { name: "OC A" } },
+  products: [
+    { id: "P1", name: "OC Certificate", category: "oc", price: 100, perOC: true },
+    { id: "K3", name: "Garage Remote", category: "keys", price: 110 },
+  ],
 }];
 
 vi.mock("../_lib/store.js", () => ({
@@ -41,7 +46,7 @@ const { default: handler } = await import("./index.js");
 const contactInfo = { name: "Emma Henderson", email: "emma@example.com", phone: "0428914255" };
 const ocOrder = (payment = "bank") => ({ order: {
   orderCategory: "oc", payment, total: 100, contactInfo,
-  items: [{ productId: "P1", productName: "OC Certificate", planId: "SP1", lotNumber: "1", price: 100 }],
+  items: [{ productId: "P1", productName: "OC Certificate", planId: "SP1", planName: "Harbour View", lotNumber: "1", ocId: "OC-A", ocName: "OC A", price: 100 }],
 } });
 const keysOrder = () => ({ order: {
   orderCategory: "keys", payment: "invoice", total: 110, contactInfo,
@@ -64,7 +69,7 @@ describe("POST /api/orders — holiday office closure", () => {
     const res = await post(ocOrder());
     expect(res._status).toBe(403);
     expect(res._body.code).toBe("OFFICE_CLOSED");
-    expect(res._body.error).toBe("Holiday Closure: Back on 6 January.");
+    expect(res._body.error).toBe("Your order has not been placed. Holiday Closure: Back on 6 January.");
   });
 
   it("refuses OC orders for every payment method, including Stripe", async () => {
@@ -86,18 +91,21 @@ describe("POST /api/orders — holiday office closure", () => {
   it("does not block OC orders when the closure is switched off", async () => {
     config.closureNotice = { ...ACTIVE, enabled: false };
     const res = await post(ocOrder());
-    expect(res._body?.code).not.toBe("OFFICE_CLOSED");
+    expect(res._status, JSON.stringify(res._body)).toBe(200);
+    expect(res._body.ok).toBe(true);
   });
 
   it("does not block OC orders before a scheduled closure starts", async () => {
     config.closureNotice = { ...ACTIVE, startsAt: new Date(Date.now() + 86_400_000).toISOString() };
     const res = await post(ocOrder());
-    expect(res._body?.code).not.toBe("OFFICE_CLOSED");
+    expect(res._status, JSON.stringify(res._body)).toBe(200);
+    expect(res._body.ok).toBe(true);
   });
 
   it("does not block OC orders after a scheduled closure has ended", async () => {
     config.closureNotice = { ...ACTIVE, endsAt: new Date(Date.now() - 1000).toISOString() };
     const res = await post(ocOrder());
-    expect(res._body?.code).not.toBe("OFFICE_CLOSED");
+    expect(res._status, JSON.stringify(res._body)).toBe(200);
+    expect(res._body.ok).toBe(true);
   });
 });

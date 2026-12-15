@@ -1033,7 +1033,8 @@ async function handler(req, res) {
     // Holiday office closure — mirrors api/orders/index.js.
     if (orderCategoryNorm === "oc") {
       const closureCfg = readConfig();
-      if (isClosureActive(closureCfg)) return json(res, 403, { error: closureOrderError(closureCfg), code: "OFFICE_CLOSED" });
+      const closureNow = Date.now();
+      if (isClosureActive(closureCfg, closureNow)) return json(res, 403, { error: closureOrderError(closureCfg, closureNow), code: "OFFICE_CLOSED" });
     }
     if (orderCategoryNorm === "keys" && !body.lotAuthority?.data) return json(res, 400, { error: "An authority document is required for Keys/Fobs/Remotes orders." });
     if (orderCategoryNorm === "keys" && !raw.selectedShipping?.type) return json(res, 400, { error: "A shipping method is required for Keys/Fobs/Remotes orders." });
@@ -2118,7 +2119,7 @@ async function handler(req, res) {
       if (piq.clientSecret !== undefined && piq.clientSecret !== "••••••••" && piq.clientSecret !== "") cfg.piq.clientSecret = piq.clientSecret;
     }
     writeConfig(cfg);
-    return json(res, 200, { ok: true });
+    return json(res, 200, { ok: true, ...(closureNotice !== undefined ? { closureNotice: readClosureNotice(cfg) } : {}) });
   }
 
   // ── Vercel-handler delegated routes ───────────────────────────────────────
