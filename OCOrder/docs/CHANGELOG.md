@@ -2,6 +2,56 @@
 
 ---
 
+## 2026-12-15 — Holiday office closure notice
+
+### What it does
+Admins can switch on an **Office Closure Notice** (Admin → Settings, top of the
+page). While it is active:
+
+- Visitors see a popup on the home page with the admin's title and message, plus
+  the reopen date when an end date is set. Closing the popup leaves a banner at
+  the top of every order step, with a "View details" button that reopens it. The
+  popup shows once per browser session, and shows again if the admin edits the
+  message.
+- The **OC Certificates** option is greyed out ("Unavailable during office
+  closure") and the wizard can't continue with it.
+- `POST /api/orders` refuses OC-certificate orders with `403` and
+  `code: "OFFICE_CLOSED"`, whatever the payment method. This catches tabs opened
+  before the closure and direct API calls. On that error the portal refreshes
+  its public config, so the popup and banner appear straight away.
+
+Not affected: Keys / Fobs / Remotes orders, the admin area, and Stripe checkouts
+that were already in progress when the closure started (stripe-confirm and the
+webhook don't change).
+
+### Settings
+`cfg.closureNotice = { enabled, title, message, startsAt, endsAt }`. Start and
+end are optional UTC instants. The admin enters them as **Melbourne time**
+whatever their computer's timezone. With dates set, the notice still has to be
+switched on; it then turns itself on and off with the window. Status badge in
+admin: Off / Scheduled / Active / Ended.
+
+- Validation: `enabled` must be boolean, title ≤ 120 chars, message ≤ 2000
+  chars, dates must parse, and the end must be after the start. Control
+  characters and `<>` are stripped; message newlines are kept. Saves are
+  recorded in the config-updated auth audit.
+- `GET /api/config/public` returns `closureNotice: { title, message, endsAt }`
+  only while the closure is in force (otherwise `null`), so a scheduled closure
+  isn't public before it starts. The server decides; the visitor's clock
+  doesn't matter.
+
+### Files
+- `api/_lib/closure.js` (new): one shared check plus validation. It's a separate
+  file because several order tests mock `constants.js` wholesale.
+- `api/config/settings.js`, `api/config/public.js`, `api/orders/index.js`, and
+  the matching routes in `OCOrder/server.js`.
+- `OCOrder/src/App.jsx`: `ClosureNoticeModal`, `ClosureBanner`,
+  `ClosureNoticePanel`, and the portal gating.
+- Tests: `api/_lib/closure.test.js`, `api/orders/closure.test.js`,
+  `api/config/public.test.js`, plus new cases in `api/config/settings.test.js`.
+
+---
+
 ## 2026-08-01 — Order export: Date column is a real date
 
 ### Date cells are dates, not text (api/_lib/excel.js)

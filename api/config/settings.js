@@ -1,6 +1,7 @@
 import { readConfig, writeConfig, validAdminToken, verifyToken, extractToken, cors, kvGet, kvSet, clientIp, writeAuthAudit, KV_AVAILABLE } from "../_lib/store.js";
 import { getPiqToken, getPiqBuilding, getPiqSchedules, getPiqLots, getAllPiqBuildings, getPiqBuildingById, extractPiqAddress } from "../_lib/piq.js";
 import Stripe from "stripe";
+import { readClosureNotice, mergeClosureNotice } from "../_lib/closure.js";
 
 export default async function handler(req, res) {
   cors(res, req);
@@ -61,6 +62,7 @@ export default async function handler(req, res) {
           bankEnabled:  pm.bankEnabled  !== false,
           payidEnabled: pm.payidEnabled !== false,
         },
+        closureNotice: readClosureNotice(cfg),
       });
     } catch (err) {
       return res.status(500).json({ error: "Failed to load settings: " + err.message });
@@ -234,8 +236,13 @@ export default async function handler(req, res) {
 
   if (req.method === "POST") {
     try {
-      const { orderEmail, logo, smtp, paymentDetails, paymentMethods, emailTemplate, sharepoint, stripe, piq } = req.body || {};
+      const { orderEmail, logo, smtp, paymentDetails, paymentMethods, emailTemplate, sharepoint, stripe, piq, closureNotice } = req.body || {};
       const cfg = await readConfig();
+      if (closureNotice !== undefined) {
+        const merged = mergeClosureNotice(cfg.closureNotice, closureNotice);
+        if (!merged.ok) return res.status(400).json({ error: merged.error });
+        cfg.closureNotice = merged.value;
+      }
       if (orderEmail !== undefined) cfg.orderEmail = orderEmail;
       if (logo !== undefined) {
         // Validate the logo is a sane data: URL or empty (clears the logo).
@@ -300,7 +307,7 @@ export default async function handler(req, res) {
       await writeConfig(cfg);
       // Audit the change (who, from where, which sections, whether a secret was
       // rotated) so a config rewrite via a stolen bearer is at least traceable.
-      const sections = ["orderEmail", "logo", "smtp", "paymentDetails", "paymentMethods", "emailTemplate", "sharepoint", "stripe", "piq"]
+      const sections = ["orderEmail", "logo", "smtp", "paymentDetails", "paymentMethods", "emailTemplate", "sharepoint", "stripe", "piq", "closureNotice"]
         .filter(k => req.body?.[k] !== undefined);
       const secretTouched =
         (smtp?.pass         && smtp.pass         !== "••••••••" && smtp.pass         !== "") ||

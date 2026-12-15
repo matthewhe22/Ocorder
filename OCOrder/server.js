@@ -9,6 +9,7 @@ import nodemailer from "nodemailer";
 // Shared with the Vercel handlers so the local dev server can't drift from
 // production on what counts as a valid order status.
 import { VALID_STATUSES } from "../api/_lib/constants.js";
+import { readClosureNotice, mergeClosureNotice, publicClosureNotice, isClosureActive, closureOrderError } from "../api/_lib/closure.js";
 import { generateOrderListExcel } from "../api/_lib/excel.js";
 // Vercel handlers, mounted via callVercelHandler() so the local dev server
 // can exercise Stripe / SharePoint / PIQ flows end-to-end without duplicating
@@ -1029,6 +1030,11 @@ async function handler(req, res) {
     // BUG-A1/A2/A3: validate orderCategory is present and a known value (case-sensitive)
     const orderCategoryNorm = typeof raw.orderCategory === "string" ? raw.orderCategory.toLowerCase() : "";
     if (!["oc", "keys"].includes(orderCategoryNorm)) return json(res, 400, { error: "orderCategory must be 'oc' or 'keys'." });
+    // Holiday office closure — mirrors api/orders/index.js.
+    if (orderCategoryNorm === "oc") {
+      const closureCfg = readConfig();
+      if (isClosureActive(closureCfg)) return json(res, 403, { error: closureOrderError(closureCfg), code: "OFFICE_CLOSED" });
+    }
     if (orderCategoryNorm === "keys" && !body.lotAuthority?.data) return json(res, 400, { error: "An authority document is required for Keys/Fobs/Remotes orders." });
     if (orderCategoryNorm === "keys" && !raw.selectedShipping?.type) return json(res, 400, { error: "A shipping method is required for Keys/Fobs/Remotes orders." });
     // Validate payment method against config (prevents bypass of disabled methods)
@@ -1982,6 +1988,7 @@ async function handler(req, res) {
         payid: pd.payid || "accounts@tocs.com.au",
       },
       demoMode: DEMO_MODE,
+      closureNotice: publicClosureNotice(cfg),
     });
   }
 
@@ -2034,6 +2041,7 @@ async function handler(req, res) {
         clientId:     cfg.piq?.clientId     || "",
         clientSecret: cfg.piq?.clientSecret ? "••••••••" : "",
       },
+      closureNotice: readClosureNotice(cfg),
     });
   }
 
@@ -2042,8 +2050,13 @@ async function handler(req, res) {
     const token = authHeader(req);
     if (!validToken(token)) return json(res, 401, { error: "Not authenticated." });
     const body2 = await readBody(req, res);
-    const { orderEmail, smtp, paymentDetails, emailTemplate, paymentMethods, logo, sharepoint, stripe, piq } = body2;
+    const { orderEmail, smtp, paymentDetails, emailTemplate, paymentMethods, logo, sharepoint, stripe, piq, closureNotice } = body2;
     const cfg = readConfig();
+    if (closureNotice !== undefined) {
+      const merged = mergeClosureNotice(cfg.closureNotice, closureNotice);
+      if (!merged.ok) return json(res, 400, { error: merged.error });
+      cfg.closureNotice = merged.value;
+    }
     if (logo !== undefined) {
       if (typeof logo !== "string") return json(res, 400, { error: "logo must be a string." });
       cfg.logo = logo.trim();

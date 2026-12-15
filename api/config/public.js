@@ -1,5 +1,6 @@
 // GET /api/config/public — Public config (payment details) for checkout flow
 import { readConfig, cors, DEMO_MODE } from "../_lib/store.js";
+import { publicClosureNotice } from "../_lib/closure.js";
 
 export default async function handler(req, res) {
   cors(res, req);
@@ -16,6 +17,9 @@ export default async function handler(req, res) {
     bankEnabled:   pm.bankEnabled  !== false,
     payidEnabled:  pm.payidEnabled !== false,
     demoMode:      DEMO_MODE,
+    // Holiday office closure: null unless currently in force. While set, the
+    // portal shows a popup/banner and OC-certificate ordering is disabled.
+    closureNotice: publicClosureNotice(cfg),
     // Whether SharePoint archival is wired up. Boolean only — no secrets.
     // The admin UI uses this to hide the "↑ Save to SharePoint" button on
     // deployments without SP creds (e.g. local dev, demo) where the action
