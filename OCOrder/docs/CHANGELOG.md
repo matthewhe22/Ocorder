@@ -2,6 +2,27 @@
 
 ---
 
+## 2026-12-17 — Older bugs found in the closure review
+
+These bugs predate the office-closure feature. The review turned them up.
+
+### Production
+- **Keys/fobs confirmation email kept.** Admin settings didn't load the custom keys/fob confirmation text (`emailTemplate.keysOrderConfirmation`). Saving Settings for any other reason replaced it with the default. Settings now load it, in both `api/config/settings.js` and `server.js`.
+- **Mobile header fits the screen.** On phones the logo alone filled the width, so the page laid out 521px wide and scrolled sideways. The logo now shrinks and the header buttons are more compact; below 420px the "Cart" label is hidden (the count stays). The step bar's side margins and the order-tracking box also fit, so the page is exactly the screen's width at 320, 360, 390 and 414px.
+- The portal no longer crashes if a public data response has no `orders` list when an order is added.
+
+### Local dev server (`OCOrder/server.js`), now matching production
+- Orders placed through the website were rejected. The UI sends the plan on each item rather than as a top-level `planId`, and it sends the shipping option's `id` rather than a `type`. The server now accepts both and rejects items from more than one plan.
+- Keys shipping is now priced from the plan's `shippingOptions`, including per-product overrides, as in production. It used to come from the old `keysShipping` setting, which charged $15 for "Pick up from office". An unknown shipping option is rejected.
+- Public `GET /api/data` returns `orders: []`, as production does. Without it the page went blank with "orders is not iterable" after an order was placed.
+- `GET /api/orders?action=poll-piq-status` is answered locally. It was passed to the production handler, which checks the token against the KV session store. That store doesn't know the local server's sessions, so the request returned 401 and opening the admin Orders tab signed the admin out.
+
+### Tests
+- `e2e/portal-smoke.e2e.js` opens `/#admin`, where the admin page has been since June. It was still opening `/admin`.
+- Added settings tests for the keys confirmation template.
+
+---
+
 ## 2026-12-17 — Office closure notice: polish and accessibility
 
 ### Visitors

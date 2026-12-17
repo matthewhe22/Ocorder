@@ -36,6 +36,9 @@ export default async function handler(req, res) {
           footer:                   et.footer                   || "",
           adminNotificationSubject: et.adminNotificationSubject || "New Order — {orderType} #{orderId} — {total}",
           adminNotificationIntro:   et.adminNotificationIntro   || "A new order has been placed.",
+          // Returned so the Settings form shows (and re-saves) the stored text rather
+          // than its built-in default, which used to overwrite a custom paragraph.
+          keysOrderConfirmation:    et.keysOrderConfirmation    || "Your Keys/Fobs order{orderDesc} has been received. The invoice will be sent in a separate email, once payment is received, your order will be processed within the stated turnaround time.",
         },
         sharepoint: {
           tenantId:     sp.tenantId     || "",

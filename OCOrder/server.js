@@ -862,6 +862,7 @@ async function handler(req, res) {
     // startup-blocking payload grow linearly with the portfolio.
     return json(res, 200, {
       strataPlans: d.strataPlans.filter(p => p.active !== false).map(planSummary),
+      orders: [], // same shape as api/data.js — the portal appends a placed order to this
     });
   }
 
@@ -1037,7 +1038,9 @@ async function handler(req, res) {
       if (isClosureActive(closureCfg, closureNow)) return json(res, 403, { error: closureOrderError(closureCfg, closureNow), code: "OFFICE_CLOSED" });
     }
     if (orderCategoryNorm === "keys" && !body.lotAuthority?.data) return json(res, 400, { error: "An authority document is required for Keys/Fobs/Remotes orders." });
-    if (orderCategoryNorm === "keys" && !raw.selectedShipping?.type) return json(res, 400, { error: "A shipping method is required for Keys/Fobs/Remotes orders." });
+    // The UI sends the chosen shipping option's id (from plan.shippingOptions),
+    // not a "type" — require the id, matching api/orders/index.js.
+    if (orderCategoryNorm === "keys" && !raw.selectedShipping?.id) return json(res, 400, { error: "A shipping method is required for Keys/Fobs/Remotes orders." });
     // Validate payment method against config (prevents bypass of disabled methods)
     const VALID_PAYMENTS = ["bank", "payid", "card", "stripe", "invoice"];
     if (raw.payment && !VALID_PAYMENTS.includes(raw.payment)) return json(res, 400, { error: `Invalid payment method. Allowed: ${VALID_PAYMENTS.join(", ")}.` });
@@ -1057,7 +1060,9 @@ async function handler(req, res) {
     // Whitelist fields — never persist client-supplied admin fields
     const order = {
       id: serverId,
-      planId: raw.planId,
+      // The UI doesn't send a top-level planId — every cart item carries it
+      // (production reads items[0].planId). Accept either.
+      planId: stripCtrl(String(raw.planId || raw.items?.[0]?.planId || "")).slice(0, 100),
       lotId: raw.lotId,
       orderCategory: orderCategoryNorm,
       contactInfo: {
@@ -1085,6 +1090,7 @@ async function handler(req, res) {
       payment: raw.payment || "bank",
       items: (raw.items || []).map(item => ({
         productId:   item.productId,
+        planId:      stripCtrl(String(item.planId || "")).slice(0, 100),
         lotId:       item.lotId,
         lotNumber:   stripCtrl(item.lotNumber   || ""),
         planName:    "", // overridden from catalog below
@@ -1111,6 +1117,11 @@ async function handler(req, res) {
       // Require a known active plan — no plan means no price enforcement
       if (!plan) return json(res, 400, { error: "A valid planId is required." });
       if (!plan.products?.length) return json(res, 400, { error: "The specified plan has no products." });
+      // One order = one building: reject items that name a different plan.
+      if (order.items.some(it => it.planId && it.planId !== plan.id)) {
+        return json(res, 400, { error: "All items in an order must belong to the same plan." });
+      }
+      for (const it of order.items) it.planId = plan.id;
       // GAP-2: validate order.lotId against plan lots (if provided)
       if (order.lotId) {
         const knownLot = plan.lots.find(l => l.id === order.lotId);
@@ -1177,15 +1188,25 @@ async function handler(req, res) {
         }
       }
       // H-3: validate and set shipping cost from plan catalog (not from client)
+      // Mirrors api/orders/index.js: plan.shippingOptions is the source of
+      // truth (plan.keysShipping is legacy). Start from the option's cost and
+      // take the highest per-product override across the cart.
       if (order.orderCategory === "keys" && order.selectedShipping) {
-        const ks = plan.keysShipping || {};
-        const shippingType = order.selectedShipping.type;
-        if (shippingType.toLowerCase() === "express") {
-          order.selectedShipping.price = Math.max(0, Number(ks.expressCost) || 0);
-        } else {
-          // standard/pickup/delivery — use deliveryCost
-          order.selectedShipping.price = Math.max(0, Number(ks.deliveryCost) || 0);
-        }
+        const opt = (plan.shippingOptions || []).find(o => o.id === order.selectedShipping.id);
+        if (!opt) return json(res, 400, { error: "Invalid order: unknown shipping option." });
+        const base = Math.max(0, Number(opt.cost ?? opt.price) || 0);
+        const cost = order.items.reduce((max, it) => {
+          const override = plan.products.find(p => p.id === it.productId)?.shippingCosts?.[opt.id];
+          const c = (override === undefined || override === null) ? base : Math.max(0, Number(override) || 0);
+          return Math.max(max, c);
+        }, base);
+        order.selectedShipping = {
+          ...order.selectedShipping,
+          name: opt.name ?? order.selectedShipping.name,
+          cost,
+          price: cost, // emails in this file read .price
+          requiresAddress: opt.requiresAddress !== false,
+        };
       }
     }
     // H-4: shipping only applies to keys orders
@@ -2025,6 +2046,9 @@ async function handler(req, res) {
         footer:                   et.footer                   || "",
         adminNotificationSubject: et.adminNotificationSubject || "New Order — {orderType} #{orderId}",
         adminNotificationIntro:   et.adminNotificationIntro   || "A new order has been placed.",
+        // Returned so the Settings form shows (and re-saves) the stored text rather
+        // than its built-in default, which used to overwrite a custom paragraph.
+        keysOrderConfirmation:    et.keysOrderConfirmation    || "Your Keys/Fobs order{orderDesc} has been received. The invoice will be sent in a separate email, once payment is received, your order will be processed within the stated turnaround time.",
       },
       sharepoint: {
         tenantId:     sp.tenantId     || "",
@@ -2171,6 +2195,20 @@ async function handler(req, res) {
   // These all delegate to api/orders/index.js (not the [action] handler).
   if (urlPath === "/api/orders" && method === "GET") {
     const action = new URL("http://x" + req.url).searchParams.get("action");
+    // poll-piq-status is fetched automatically when the admin Orders tab opens.
+    // The Vercel handler checks the token against the KV session store, which
+    // knows nothing of this server's in-memory sessions, so delegating it
+    // returned 401 and the UI signed the admin out. Answer it here instead;
+    // there is no cron (and no KV run history) in local dev.
+    if (action === "poll-piq-status") {
+      if (!validToken(authHeader(req))) return json(res, 401, { error: "Not authenticated." });
+      return json(res, 200, {
+        cronSecretConfigured: !!process.env.CRON_SECRET,
+        schedule:             "30 2 * * * (UTC)",
+        lastCronRun:          null,
+        lastManualRun:        null,
+      });
+    }
     if (action === "poll-piq" || action === "poll-piq-status" || action === "refresh-piq-payments") {
       const { default: ordersIndexHandler } = await import("../api/orders/index.js");
       return callVercelHandler(ordersIndexHandler, req, res, { parseBody: false });

@@ -453,6 +453,9 @@ const CSS = `
   .empty { text-align: center; padding: 3rem; color: var(--muted); }
 
   /* ── PRINT STYLES ── */
+  @media (max-width: 420px) {
+    .hn-lbl-opt { display: none; }
+  }
   @media print {
     .hdr, .steps, .btn, .sticky-cart, .no-print { display: none !important; }
     .main { padding: 0; max-width: 100%; }
@@ -464,12 +467,19 @@ const CSS = `
   /* ── RESPONSIVE ── */
   @media (max-width: 640px) {
     .main { padding: 2rem 1rem 6rem; }
-    .hdr { padding: 0 1rem; }
+    .hdr { padding: 0 1rem; gap: 10px; }
+    /* The logo is ~7.8:1, so at 38px tall it alone filled a phone's width and
+       pushed the nav off-screen (page laid out 521px wide). Let it shrink. */
+    .hdr-logo { flex: 0 1 auto; min-width: 0; width: auto; max-width: 100%; height: auto; max-height: 28px; object-fit: contain; object-position: left center; }
+    .hdr-nav { flex-shrink: 0; gap: 4px; }
+    .hn { padding: 6px 9px; font-size: 0.64rem; letter-spacing: 0.04em; gap: 5px; }
     .pg-title { font-size: 2rem; }
     .plan-grid, .prod-grid { grid-template-columns: 1fr; }
     .sticky-cart { padding: 0 1rem; }
     .lot-cards { grid-template-columns: 1fr; }
-    .steps { overflow-x: auto; padding-bottom: 4px; }
+    .steps { overflow-x: auto; padding-bottom: 4px; margin-left: -1rem; margin-right: -1rem; padding-left: 1rem; padding-right: 1rem; }
+    .track-input { min-width: 0; }
+    .track-btn { padding: 10px 14px; }
     .step-lbl { display: none; }
     .step-lbl.curr { display: block; }
   }
@@ -1252,7 +1262,7 @@ export default function App() {
       }
       const finalOrder = returned.order || o;
       setOrder(finalOrder);
-      setData(p => ({ ...p, orders: [finalOrder, ...p.orders] }));
+      setData(p => ({ ...p, orders: [finalOrder, ...(p.orders || [])] }));
       setCart([]);
       setStep(6);
       setPlacing(false);
@@ -1401,7 +1411,7 @@ export default function App() {
             </button>
             {currentView === "portal" && cart.length > 0 && (
               <button className="hn" onClick={() => step < 6 && setStep(3)}>
-                <Ic n="cart" s={14}/> Cart <span className="cart-dot">{cart.length}</span>
+                <Ic n="cart" s={14}/> <span className="hn-lbl-opt">Cart</span> <span className="cart-dot" aria-label={`${cart.length} in cart`}>{cart.length}</span>
               </button>
             )}
           </nav>

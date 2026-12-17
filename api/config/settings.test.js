@@ -431,3 +431,18 @@ describe("/api/config/settings — closureNotice save response", () => {
     expect(res._body).toEqual({ ok: true });
   });
 });
+
+describe("GET /api/config/settings — keys order confirmation template", () => {
+  it("returns a stored custom keysOrderConfirmation so Save Settings doesn't overwrite it", async () => {
+    seedConfig({ ...BASE_CONFIG, emailTemplate: { keysOrderConfirmation: "CUSTOM KEYS CONF" } });
+    const res = makeRes();
+    await handler(makeReq({ method: "GET", headers: { authorization: "Bearer tok" } }), res);
+    expect(res._body.emailTemplate.keysOrderConfirmation).toBe("CUSTOM KEYS CONF");
+  });
+  it("returns the default text when none is stored", async () => {
+    seedConfig(BASE_CONFIG);
+    const res = makeRes();
+    await handler(makeReq({ method: "GET", headers: { authorization: "Bearer tok" } }), res);
+    expect(res._body.emailTemplate.keysOrderConfirmation).toMatch(/^Your Keys\/Fobs order\{orderDesc\} has been received/);
+  });
+});
