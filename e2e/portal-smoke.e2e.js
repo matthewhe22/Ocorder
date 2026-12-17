@@ -24,7 +24,7 @@ test.describe("OC Order portal — smoke", () => {
   });
 
   test("admin login screen renders on the admin path", async ({ page }) => {
-    await page.goto("/admin");
+    await page.goto("/#admin"); // the admin page has lived at the #admin hash since c1bebf1
     await expect(page.getByText(/admin login|sign in/i).first()).toBeVisible();
   });
 });

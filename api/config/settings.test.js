@@ -372,3 +372,77 @@ describe("GET/POST /api/config/settings — auth guard", () => {
     expect(res._status).toBe(401);
   });
 });
+
+// ── Holiday office closure notice ───────────────────────────────────────────
+
+describe("/api/config/settings — closureNotice", () => {
+  beforeEach(() => { seedConfig(BASE_CONFIG); storedConfig = null; });
+
+  it("GET returns a default (off) closure notice when none is stored", async () => {
+    const res = makeRes();
+    await handler(makeReq({ method: "GET", headers: { authorization: "Bearer tok" } }), res);
+    expect(res._body.closureNotice).toEqual({ enabled: false, title: "", message: "", startsAt: "", endsAt: "", icon: "calendar" });
+  });
+
+  it("POST saves a valid closure notice without touching other settings", async () => {
+    const res = makeRes();
+    await handler(makeReq({ method: "POST", body: { closureNotice: {
+      enabled: true, title: "Holiday Closure", message: "Closed until 6 Jan.",
+      startsAt: "2026-12-24T00:00:00Z", endsAt: "2027-01-05T22:00:00Z",
+    } } }), res);
+    expect(res._status).toBe(200);
+    expect(storedConfig.closureNotice).toEqual({
+      enabled: true, title: "Holiday Closure", message: "Closed until 6 Jan.",
+      startsAt: "2026-12-24T00:00:00.000Z", endsAt: "2027-01-05T22:00:00.000Z", icon: "calendar",
+    });
+    expect(storedConfig.smtp.pass).toBe("real-smtp-password");
+  });
+
+  it("POST rejects an invalid closure notice and saves nothing", async () => {
+    const res = makeRes();
+    await handler(makeReq({ method: "POST", body: { closureNotice: { enabled: "yes" } } }), res);
+    expect(res._status).toBe(400);
+    expect(storedConfig).toBeNull();
+  });
+
+  it("POST rejects an end date before the start date", async () => {
+    const res = makeRes();
+    await handler(makeReq({ method: "POST", body: { closureNotice: {
+      enabled: true, startsAt: "2027-01-05T00:00:00Z", endsAt: "2026-12-24T00:00:00Z",
+    } } }), res);
+    expect(res._status).toBe(400);
+    expect(res._body.error).toMatch(/after/);
+  });
+});
+
+describe("/api/config/settings — closureNotice save response", () => {
+  beforeEach(() => { seedConfig(BASE_CONFIG); storedConfig = null; });
+
+  it("POST echoes the stored (cleaned) closure notice so the admin form can show it", async () => {
+    const res = makeRes();
+    await handler(makeReq({ method: "POST", body: { closureNotice: { enabled: true, title: "  Closed <until> Jan \x07 " } } }), res);
+    expect(res._status).toBe(200);
+    expect(res._body.closureNotice).toEqual({ enabled: true, title: "Closed <until> Jan", message: "", startsAt: "", endsAt: "", icon: "calendar" });
+  });
+
+  it("POST without closureNotice does not include it in the response", async () => {
+    const res = makeRes();
+    await handler(makeReq({ method: "POST", body: { orderEmail: "a@b.co" } }), res);
+    expect(res._body).toEqual({ ok: true });
+  });
+});
+
+describe("GET /api/config/settings — keys order confirmation template", () => {
+  it("returns a stored custom keysOrderConfirmation so Save Settings doesn't overwrite it", async () => {
+    seedConfig({ ...BASE_CONFIG, emailTemplate: { keysOrderConfirmation: "CUSTOM KEYS CONF" } });
+    const res = makeRes();
+    await handler(makeReq({ method: "GET", headers: { authorization: "Bearer tok" } }), res);
+    expect(res._body.emailTemplate.keysOrderConfirmation).toBe("CUSTOM KEYS CONF");
+  });
+  it("returns the default text when none is stored", async () => {
+    seedConfig(BASE_CONFIG);
+    const res = makeRes();
+    await handler(makeReq({ method: "GET", headers: { authorization: "Bearer tok" } }), res);
+    expect(res._body.emailTemplate.keysOrderConfirmation).toMatch(/^Your Keys\/Fobs order\{orderDesc\} has been received/);
+  });
+});

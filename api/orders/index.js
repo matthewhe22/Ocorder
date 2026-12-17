@@ -8,6 +8,7 @@ import { generateOrderPdf } from "../_lib/pdf.js";
 import { buildOrderEmailHtml, buildCustomerEmailHtml, buildPiqPaymentEmailHtml, createTransporter } from "../_lib/email.js";
 import { detectPiqPayment } from "../_lib/piq.js";
 import { normaliseLotNumber } from "../_lib/constants.js";
+import { isClosureActive, closureOrderError } from "../_lib/closure.js";
 
 // Cold-start assertion: log loudly if CRON_SECRET is missing. Without it, the
 // Vercel cron at 02:30 UTC is rejected with 401 inside the handler below and
@@ -361,6 +362,16 @@ export default async function handler(req, res) {
     // CRIT-2: Validate payment method and order category
     if (!["bank", "payid", "stripe", "invoice"].includes(order.payment)) return res.status(400).json({ error: "Invalid payment method." });
     if (!["oc", "keys"].includes(order.orderCategory)) return res.status(400).json({ error: "Invalid orderCategory — must be 'oc' or 'keys'." });
+
+    // Holiday office closure: refuse OC-certificate orders while the admin's
+    // closure notice is in force. Enforced here, not just in the UI, so a tab
+    // left open from before the closure (or a direct POST) can't slip through.
+    // Keys/fob orders are unaffected. In-flight Stripe checkouts created before
+    // the closure still confirm via stripe-confirm / the webhook.
+    const closureNow = Date.now();
+    if (order.orderCategory === "oc" && isClosureActive(cfg, closureNow)) {
+      return res.status(403).json({ error: closureOrderError(cfg, closureNow), code: "OFFICE_CLOSED" });
+    }
 
     // A payment method the admin has switched off in Settings must be refused
     // here too, not merely hidden in the UI — otherwise disabling it (e.g.

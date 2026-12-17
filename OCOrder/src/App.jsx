@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo, Fragment, Component } from "react";
+import { useState, useEffect, useRef, useMemo, useCallback, Fragment, Component } from "react";
 
 // ─── LOGO ─────────────────────────────────────────────────────────────────────
 const LOGO_B64 = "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";
@@ -453,6 +453,9 @@ const CSS = `
   .empty { text-align: center; padding: 3rem; color: var(--muted); }
 
   /* ── PRINT STYLES ── */
+  @media (max-width: 420px) {
+    .hn-lbl-opt { display: none; }
+  }
   @media print {
     .hdr, .steps, .btn, .sticky-cart, .no-print { display: none !important; }
     .main { padding: 0; max-width: 100%; }
@@ -464,12 +467,19 @@ const CSS = `
   /* ── RESPONSIVE ── */
   @media (max-width: 640px) {
     .main { padding: 2rem 1rem 6rem; }
-    .hdr { padding: 0 1rem; }
+    .hdr { padding: 0 1rem; gap: 10px; }
+    /* The logo is ~7.8:1, so at 38px tall it alone filled a phone's width and
+       pushed the nav off-screen (page laid out 521px wide). Let it shrink. */
+    .hdr-logo { flex: 0 1 auto; min-width: 0; width: auto; max-width: 100%; height: auto; max-height: 28px; object-fit: contain; object-position: left center; }
+    .hdr-nav { flex-shrink: 0; gap: 4px; }
+    .hn { padding: 6px 9px; font-size: 0.64rem; letter-spacing: 0.04em; gap: 5px; }
     .pg-title { font-size: 2rem; }
     .plan-grid, .prod-grid { grid-template-columns: 1fr; }
     .sticky-cart { padding: 0 1rem; }
     .lot-cards { grid-template-columns: 1fr; }
-    .steps { overflow-x: auto; padding-bottom: 4px; }
+    .steps { overflow-x: auto; padding-bottom: 4px; margin-left: -1rem; margin-right: -1rem; padding-left: 1rem; padding-right: 1rem; }
+    .track-input { min-width: 0; }
+    .track-btn { padding: 10px 14px; }
     .step-lbl { display: none; }
     .step-lbl.curr { display: block; }
   }
@@ -958,6 +968,23 @@ export default function App() {
   const [stripeOrderId, setStripeOrderId] = useState(null);
   const [stripeCancelled, setStripeCancelled] = useState(false);
   const [currentPath, setCurrentPath] = useState(() => window.location.pathname);
+  // Set when an OC order in progress was stopped by the holiday office
+  // closure, so step 1 can explain that nothing was placed.
+  const [closureInterrupted, setClosureInterrupted] = useState(false);
+  const ocClosed = !!pubConfig?.closureNotice;
+
+  // Re-read /api/config/public so a tab left open notices the office closure
+  // starting or ending. Throttled; `force` bypasses the throttle. Keeps the
+  // same object when nothing changed so dependent effects don't re-run.
+  const lastPubFetchRef = useRef(0);
+  const refreshPubConfig = useCallback((force = false) => {
+    if (!force && Date.now() - lastPubFetchRef.current < 30_000) return;
+    lastPubFetchRef.current = Date.now();
+    fetch("/api/config/public", { cache: "no-store" })
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => { if (d) setPubConfig(prev => (prev && JSON.stringify(prev) === JSON.stringify(d) ? prev : d)); })
+      .catch(() => {});
+  }, []);
 
   // Load persisted data from server on mount
   useEffect(() => {
@@ -967,7 +994,7 @@ export default function App() {
     const dataHeaders = savedTok ? { "Authorization": "Bearer " + savedTok } : {};
     Promise.all([
       fetch("/api/data", { headers: dataHeaders }).then(r => { if (!r.ok) throw new Error(); return r.json(); }).then(d => setData(d)).catch(() => {}),
-      fetch("/api/config/public").then(r => r.json()).then(d => setPubConfig(d)).catch(() => {}),
+      (lastPubFetchRef.current = Date.now(), fetch("/api/config/public").then(r => r.json()).then(d => setPubConfig(d)).catch(() => {})),
     ]).finally(() => setAppLoading(false));
     // Detect Stripe payment redirect: /complete?orderId=xxx&stripeOk=1
     const params = new URLSearchParams(window.location.search);
@@ -1096,6 +1123,13 @@ export default function App() {
     const saved = loadCartFor(selPlan);
     cartHydratedRef.current = selPlan;
     if (!saved) return;
+    // During the holiday office closure, don't bring back an OC draft: it
+    // would put the visitor straight back into an order that can't be placed.
+    // The draft stays in localStorage (see the save effect) for after reopening.
+    if (ocClosed && saved.orderCategory !== "keys") {
+      if (saved.contact && typeof saved.contact === "object") setContact(c => ({ ...c, ...saved.contact }));
+      return;
+    }
     if (Array.isArray(saved.cart) && saved.cart.length > 0) {
       const reconciled = reconcileCartWithCatalog(saved.cart, plan.products);
       if (reconciled.length > 0) setCart(reconciled);
@@ -1106,13 +1140,16 @@ export default function App() {
     if (saved.payMethod) setPayMethod(saved.payMethod);
     // plan.products is a dependency because hydration is deferred until the
     // catalog arrives; the ref guard keeps this to a single restore.
-  }, [selPlan, plan?.products]);
+  }, [selPlan, plan?.products, ocClosed]);
 
   useEffect(() => {
     if (!selPlan) return;
     // Only persist while the wizard is active (steps 2–4); after submit the
     // entry is cleared explicitly by reset().
     if (step >= 5) return;
+    // While OC ordering is closed, only persist keys drafts so a saved OC
+    // cart survives the closure instead of being overwritten with nothing.
+    if (ocClosed && orderCategory !== "keys") return;
     // Debounced: this effect re-runs on every contact-form keystroke, and a
     // synchronous JSON.stringify + localStorage.setItem per keystroke adds
     // measurable input latency on low-end devices.
@@ -1120,7 +1157,38 @@ export default function App() {
       saveCartFor(selPlan, { cart, contact, selectedShipping, orderCategory, payMethod });
     }, 300);
     return () => clearTimeout(t);
-  }, [selPlan, step, cart, contact, selectedShipping, orderCategory, payMethod]);
+  }, [selPlan, step, cart, contact, selectedShipping, orderCategory, payMethod, ocClosed]);
+
+  // ── Holiday office closure guard ───────────────────────────────────────────
+  // Whatever route got the visitor here (header Cart button, browser
+  // back/forward, a tab opened before the closure, a 403 at checkout), an OC
+  // order can't continue while the closure is active: drop the OC cart and
+  // return to step 1, where the visitor is told the order was not placed.
+  useEffect(() => {
+    if (!ocClosed || step >= 6 || orderCategory === "keys") return;
+    const hadOcOrder = orderCategory === "oc" && (cart.length > 0 || step > 1);
+    if (orderCategory === "oc") { setOrderCategory(null); setCart([]); setSelectedShipping(null); }
+    if (step > 1) setStep(1);
+    if (hadOcOrder) {
+      setClosureInterrupted(true);
+      try { window.scrollTo({ top: 0, behavior: "smooth" }); } catch {}
+    }
+  }, [ocClosed, step, orderCategory, cart.length]);
+  useEffect(() => { if (!ocClosed || orderCategory === "keys") setClosureInterrupted(false); }, [ocClosed, orderCategory]);
+
+  // Notice the closure starting or ending in a tab that stays open.
+  useEffect(() => {
+    const onVisible = () => { if (document.visibilityState === "visible") refreshPubConfig(); };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
+    const iv = setInterval(onVisible, 5 * 60_000);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
+      clearInterval(iv);
+    };
+  }, [refreshPubConfig]);
+  useEffect(() => { if (step === 1 && currentView === "portal") refreshPubConfig(); }, [step, currentView, refreshPubConfig]);
 
   // When lot number or plan changes on an OC order, auto-assign that lot's OCs
   useEffect(() => {
@@ -1181,6 +1249,9 @@ export default function App() {
       const r = await fetch("/api/orders", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       if (!r.ok) {
         const e = await r.json().catch(() => ({}));
+        // Office closure switched on after this page loaded: pull the fresh
+        // public config so the closure popup/banner appear straight away.
+        if (e.code === "OFFICE_CLOSED") refreshPubConfig(true);
         throw new Error(e.error || "Order submission failed. Please try again.");
       }
       const returned = await r.json().catch(() => ({}));
@@ -1191,7 +1262,7 @@ export default function App() {
       }
       const finalOrder = returned.order || o;
       setOrder(finalOrder);
-      setData(p => ({ ...p, orders: [finalOrder, ...p.orders] }));
+      setData(p => ({ ...p, orders: [finalOrder, ...(p.orders || [])] }));
       setCart([]);
       setStep(6);
       setPlacing(false);
@@ -1340,7 +1411,7 @@ export default function App() {
             </button>
             {currentView === "portal" && cart.length > 0 && (
               <button className="hn" onClick={() => step < 6 && setStep(3)}>
-                <Ic n="cart" s={14}/> Cart <span className="cart-dot">{cart.length}</span>
+                <Ic n="cart" s={14}/> <span className="hn-lbl-opt">Cart</span> <span className="cart-dot" aria-label={`${cart.length} in cart`}>{cart.length}</span>
               </button>
             )}
           </nav>
@@ -1369,7 +1440,8 @@ export default function App() {
                 shippingCost={shippingCost}
                 stripeConfirming={stripeConfirming} stripeConfirmErr={stripeConfirmErr} stripeOrderId={stripeOrderId}
                 stripeCancelled={stripeCancelled} setStripeCancelled={setStripeCancelled}
-                selectPlan={selectPlan} planFetching={planFetching} appLoading={appLoading} />
+                selectPlan={selectPlan} planFetching={planFetching} appLoading={appLoading}
+                closureInterrupted={closureInterrupted} setClosureInterrupted={setClosureInterrupted} />
             </ErrorBoundary>
           ) : !adminToken ? (
             <ErrorBoundary label="AdminLogin">
@@ -1397,14 +1469,113 @@ export default function App() {
   );
 }
 
+// ─── OFFICE CLOSURE NOTICE ────────────────────────────────────────────────────
+// Shown when the admin has switched on the holiday office-closure notice
+// (Settings → Office Closure Notice). pubConfig.closureNotice is null unless
+// the closure is in force right now — the server decides, not the browser.
+function fmtClosureReopen(iso) {
+  if (!iso) return "";
+  try {
+    return new Date(iso).toLocaleString("en-AU", { timeZone: "Australia/Melbourne", weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "numeric", minute: "2-digit" });
+  } catch { return ""; }
+}
+// Key the "already seen" flag on the notice's content so editing the message
+// shows the popup again to visitors who dismissed the old one.
+function closureSeenKey(notice) {
+  const src = `${notice?.title || ""}|${notice?.message || ""}|${notice?.endsAt || ""}`;
+  let h = 0;
+  for (let i = 0; i < src.length; i++) h = (h * 31 + src.charCodeAt(i)) | 0;
+  return "tocs_closure_seen_" + (h >>> 0).toString(36);
+}
+
+const CLOSURE_ICON_EMOJI = { calendar: "📅", christmas: "🎄", info: "ℹ️", none: "" };
+function closureEmoji(icon) { return CLOSURE_ICON_EMOJI[icon] ?? CLOSURE_ICON_EMOJI.calendar; }
+function fmtClosureShort(iso) {
+  if (!iso) return "";
+  try {
+    return new Date(iso).toLocaleString("en-AU", { timeZone: "Australia/Melbourne", weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+  } catch { return ""; }
+}
+
+function ClosureNoticeModal({ notice, onClose }) {
+  const trapRef = useFocusTrap(onClose);
+  // Stop the page behind from scrolling while the popup is open.
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = prev; };
+  }, []);
+  if (!notice) return null;
+  const reopen = fmtClosureReopen(notice.endsAt);
+  const emoji = closureEmoji(notice.icon);
+  return (
+    <div className="overlay" onClick={onClose}>
+      <div className="modal" ref={trapRef} role="dialog" aria-modal="true" aria-labelledby="closure-title" aria-describedby="closure-desc"
+        onClick={e => e.stopPropagation()} data-testid="closure-modal"
+        style={{ maxWidth: 480, padding: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>
+        {/* Header and button stay put; only the message scrolls if it's long. */}
+        <div style={{ padding: "1.75rem 2rem 0.75rem", textAlign: "center", flexShrink: 0 }}>
+          {emoji && <div style={{ fontSize: "2.2rem", marginBottom: "0.5rem" }} aria-hidden="true">{emoji}</div>}
+          <h2 id="closure-title" className="modal-tt" style={{ margin: 0 }}>{notice.title}</h2>
+        </div>
+        <div id="closure-desc" tabIndex={-1} style={{ padding: "0.5rem 2rem 0.25rem", overflowY: "auto", minHeight: 0 }}>
+          <p style={{ fontSize: "0.9rem", color: "var(--ink)", lineHeight: 1.65, whiteSpace: "pre-line", textAlign: "left", margin: "0 0 1rem" }}>{notice.message}</p>
+          {reopen && (
+            <div className="alert alert-warn" style={{ marginBottom: "0.75rem", fontSize: "0.82rem" }}>
+              <Ic n="info" s={13}/> <span>Online OC certificate ordering reopens <strong>{reopen}</strong> (Melbourne time). Keys, fobs and remotes can still be ordered now.</span>
+            </div>
+          )}
+        </div>
+        <div style={{ padding: "1rem 2rem 1.75rem", textAlign: "center", flexShrink: 0 }}>
+          <button className="btn btn-blk" style={{ minWidth: 160 }} onClick={onClose}>OK, understood</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// compact: one line, used once the visitor is on a keys order (it isn't
+// affected, so the full notice is just noise there).
+function ClosureBanner({ notice, onShowDetails, compact }) {
+  if (!notice) return null;
+  const until = fmtClosureShort(notice.endsAt);
+  const emoji = closureEmoji(notice.icon);
+  return (
+    <section aria-label="Office closure notice" data-testid="closure-banner"
+      style={{ background: "#fff7ed", border: "1px solid #fdba74", color: "#7c2d12", borderRadius: "6px", padding: compact ? "6px 12px" : "10px 14px", marginBottom: compact ? "1rem" : "1.5rem", display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap", fontSize: compact ? "0.78rem" : "0.84rem" }}>
+      {emoji && <span aria-hidden="true">{emoji}</span>}
+      <span style={{ flex: 1, minWidth: 180 }}>
+        {compact
+          ? <>OC certificate orders are paused{until ? ` until ${until}` : ""}. Your keys / fobs / remotes order isn't affected.</>
+          : <><strong>{notice.title}</strong> — OC certificate orders are paused{until ? <> until <strong>{until}</strong> (Melbourne time)</> : null}. Keys, fobs and remotes can still be ordered.</>}
+      </span>
+      <button type="button" className="btn btn-out" style={{ padding: compact ? "2px 10px" : "4px 12px", fontSize: compact ? "0.7rem" : "0.75rem" }} onClick={onShowDetails}>View details</button>
+    </section>
+  );
+}
+
 // ─── PORTAL ───────────────────────────────────────────────────────────────────
-function Portal({ step, setStep, goToStep, plan, selPlan, setSelPlan, lotNumber, setLotNumber, selectedOCs, setSelectedOCs, data, cart, setCart, total, addProd, inCart, order, payMethod, setPayMethod, placeOrder, reset, contact, setContact, lotAuthFile, setLotAuthFile, STEPS, pubConfig, orderCategory, setOrderCategory, selectedShipping, setSelectedShipping, shippingCost, stripeConfirming, stripeConfirmErr, stripeOrderId, stripeCancelled, setStripeCancelled, selectPlan, planFetching, appLoading }) {
+function Portal({ step, setStep, goToStep, plan, selPlan, setSelPlan, lotNumber, setLotNumber, selectedOCs, setSelectedOCs, data, cart, setCart, total, addProd, inCart, order, payMethod, setPayMethod, placeOrder, reset, contact, setContact, lotAuthFile, setLotAuthFile, STEPS, pubConfig, orderCategory, setOrderCategory, selectedShipping, setSelectedShipping, shippingCost, stripeConfirming, stripeConfirmErr, stripeOrderId, stripeCancelled, setStripeCancelled, selectPlan, planFetching, appLoading, closureInterrupted, setClosureInterrupted }) {
   const [search, setSearch] = useState("");
   const [emailTouched, setEmailTouched] = useState(false);
   const [extLinkTarget, setExtLinkTarget] = useState(null); // product with externalUrl awaiting confirm
   const [phoneTouched, setPhoneTouched] = useState(false);
   const [nameTouched, setNameTouched] = useState(false);
   const [showLotModal, setShowLotModal] = useState(false);
+  // Holiday office closure — popup on the home step, banner on every step.
+  const closureNotice = pubConfig?.closureNotice || null;
+  const ocClosed = !!closureNotice;
+  const [closurePopupOpen, setClosurePopupOpen] = useState(false);
+  useEffect(() => {
+    if (!closureNotice || step !== 1) return;
+    let seen = false;
+    try { seen = sessionStorage.getItem(closureSeenKey(closureNotice)) === "1"; } catch {}
+    if (!seen) setClosurePopupOpen(true);
+  }, [closureNotice, step]);
+  const dismissClosurePopup = useCallback(() => {
+    setClosurePopupOpen(false);
+    try { sessionStorage.setItem(closureSeenKey(closureNotice), "1"); } catch {}
+  }, [closureNotice]);
   const [lotInputText, setLotInputText] = useState("");
   const [lotDropdownOpen, setLotDropdownOpen] = useState(false);
   // Sync text input when lotNumber is cleared externally (plan change, reset, cancel)
@@ -1485,6 +1656,9 @@ function Portal({ step, setStep, goToStep, plan, selPlan, setSelPlan, lotNumber,
 
   return (
     <div>
+      {ocClosed && closurePopupOpen && (
+        <ClosureNoticeModal notice={closureNotice} onClose={dismissClosurePopup} />
+      )}
       {step < 6 && (
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "2rem" }}>
           <div className="steps">
@@ -1526,6 +1700,22 @@ function Portal({ step, setStep, goToStep, plan, selPlan, setSelPlan, lotNumber,
               ↩ Start New Order
             </button>
           )}
+        </div>
+      )}
+      {ocClosed && step < 6 && (
+        <ClosureBanner notice={closureNotice} compact={orderCategory === "keys"} onShowDetails={() => setClosurePopupOpen(true)} />
+      )}
+      {ocClosed && step === 1 && closureInterrupted && (
+        <div role="alert" data-testid="closure-interrupted" style={{ background: "#fef2f2", border: "1px solid #fca5a5", color: "#7f1d1d", borderRadius: "6px", padding: "12px 14px", marginBottom: "1.5rem", display: "flex", gap: "10px", alignItems: "flex-start", fontSize: "0.86rem", lineHeight: 1.55 }}>
+          <span aria-hidden="true" style={{ fontWeight: 700 }}>!</span>
+          <div style={{ flex: 1 }}>
+            <strong>Your OC certificate order has not been placed.</strong>{" "}
+            Online OC certificate ordering is paused for the office closure
+            {closureNotice?.endsAt ? <> until {fmtClosureReopen(closureNotice.endsAt)} (Melbourne time)</> : null}.
+            {" "}No payment is needed — please don't transfer any money for this order. You can still order keys, fobs and remotes.
+          </div>
+          <button type="button" aria-label="Dismiss" onClick={() => setClosureInterrupted(false)}
+            style={{ background: "none", border: "none", color: "#7f1d1d", fontSize: "1.1rem", lineHeight: 1, cursor: "pointer", padding: 2 }}>×</button>
         </div>
       )}
 
@@ -1763,8 +1953,14 @@ function Portal({ step, setStep, goToStep, plan, selPlan, setSelPlan, lotNumber,
             <div style={{ marginBottom: "20px" }}>
               <div className="search-label" style={{ marginBottom: "12px" }}>What are you ordering?</div>
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "14px" }}>
-                <button className={`cat-card ${orderCategory === "oc" ? "cat-selected" : ""}`}
+                <button className={`cat-card ${orderCategory === "oc" && !ocClosed ? "cat-selected" : ""}`}
+                  aria-disabled={ocClosed || undefined}
+                  aria-describedby={ocClosed ? "oc-closed-hint" : undefined}
+                  style={ocClosed ? { background: "#f5f5f4", borderStyle: "dashed", cursor: "not-allowed", transform: "none", boxShadow: "none" } : undefined}
                   onClick={() => {
+                    // Not natively disabled, so keyboard users can still reach
+                    // it and hear why; activating it shows the closure details.
+                    if (ocClosed) { setClosurePopupOpen(true); return; }
                     setOrderCategory("oc"); setCart([]); setSelectedShipping(null);
                     // Re-populate OCs from the currently selected lot (if any)
                     if (lotNumber && plan?.lots?.length) {
@@ -1772,10 +1968,12 @@ function Portal({ step, setStep, goToStep, plan, selPlan, setSelPlan, lotNumber,
                       if (lotObj) setSelectedOCs(lotObj.ownerCorps || []);
                     }
                   }}>
-                  {orderCategory === "oc" && <span style={{ position:"absolute", top:10, right:10, color:"var(--forest)" }}><Ic n="check" s={16}/></span>}
-                  <div className="cat-card-icon">📄</div>
-                  <div className="cat-card-title">OC Certificates</div>
-                  <div className="cat-card-sub">Owner Corporation Certificates, registers, insurance &amp; meeting minutes</div>
+                  {orderCategory === "oc" && !ocClosed && <span style={{ position:"absolute", top:10, right:10, color:"var(--forest)" }}><Ic n="check" s={16}/></span>}
+                  <div className="cat-card-icon" style={ocClosed ? { opacity: 0.45 } : undefined}>📄</div>
+                  <div className="cat-card-title" style={ocClosed ? { color: "#57534e" } : undefined}>OC Certificates</div>
+                  {ocClosed
+                    ? <div className="cat-card-sub" style={{ color: "#9a3412", fontWeight: 600 }}>Unavailable during office closure — tap for details</div>
+                    : <div className="cat-card-sub">Owner Corporation Certificates, registers, insurance &amp; meeting minutes</div>}
                 </button>
                 <button className={`cat-card ${orderCategory === "keys" ? "cat-selected" : ""}`}
                   onClick={() => { setOrderCategory("keys"); setCart([]); setSelectedShipping(null); }}>
@@ -1785,11 +1983,20 @@ function Portal({ step, setStep, goToStep, plan, selPlan, setSelPlan, lotNumber,
                   <div className="cat-card-sub">Building access keys, car park fobs, remotes — invoice issued after order review</div>
                 </button>
               </div>
+              {ocClosed && (
+                <p id="oc-closed-hint" style={{ fontSize: "0.8rem", color: "#7c2d12", marginTop: "10px", lineHeight: 1.5 }}>
+                  OC certificates are paused for the office closure
+                  {closureNotice?.endsAt ? <> until {fmtClosureShort(closureNotice.endsAt)} (Melbourne time)</> : null}.
+                  {" "}Choose Keys / Fobs / Remotes, or come back once we reopen.
+                </p>
+              )}
             </div>
           )}
 
           <div style={{ display: "flex", justifyContent: "flex-end" }}>
-            <button className="btn btn-blk btn-lg" disabled={!selPlan || !orderCategory} onClick={() => setStep(2)}>
+            <button className="btn btn-blk btn-lg" disabled={!selPlan || !orderCategory || (ocClosed && orderCategory === "oc")}
+              aria-describedby={ocClosed && selPlan && orderCategory !== "keys" ? "oc-closed-hint" : undefined}
+              onClick={() => setStep(2)}>
               Continue <Ic n="arrow" s={15}/>
             </button>
           </div>
@@ -4193,6 +4400,20 @@ function Admin({ data, setData, adminTab, setAdminTab, adminToken, setAdminToken
         ))}
       </div>
 
+      {pubConfig?.closureNotice && (
+        <div data-testid="admin-closure-reminder" role="status" style={{ background: "#fff7ed", border: "1px solid #fdba74", color: "#7c2d12", borderRadius: "6px", padding: "10px 14px", marginBottom: "1rem", display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap", fontSize: "0.84rem" }}>
+          <span style={{ flex: 1, minWidth: 220 }}>
+            <strong>Office closure notice is live.</strong> Customers can't place OC certificate orders
+            {pubConfig.closureNotice.endsAt
+              ? <> until {fmtClosureReopen(pubConfig.closureNotice.endsAt)} (Melbourne time).</>
+              : <>. <strong>No reopen date is set</strong>, so it stays on until someone switches it off.</>}
+          </span>
+          {adminTab !== "settings" && (
+            <button type="button" className="btn btn-out" style={{ padding: "4px 12px", fontSize: "0.72rem" }} onClick={() => setAdminTab("settings")}>Manage</button>
+          )}
+        </div>
+      )}
+
       {planSaveErr && (
         <div className="alert alert-err" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1rem" }}>
           <span>{planSaveErr}</span>
@@ -5649,6 +5870,17 @@ function AdminLogin({ onAuth, pubConfig }) {
 // Returns a ref to attach to the modal container div.
 function useFocusTrap(onEscape) {
   const ref = useRef(null);
+  // Return focus to whatever had it before the dialog opened (the button that
+  // opened it, usually), so keyboard and screen-reader users keep their place.
+  // Separate effect with no deps: captured once on open, restored once on close.
+  useEffect(() => {
+    const prev = document.activeElement;
+    return () => {
+      if (prev && prev !== document.body && typeof prev.focus === "function" && document.contains(prev)) {
+        try { prev.focus({ preventScroll: true }); } catch {}
+      }
+    };
+  }, []);
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -6211,6 +6443,243 @@ function SendInvoiceModal({ order, adminToken, onClose, onSent }) {
 }
 
 // ─── SETTINGS TAB ─────────────────────────────────────────────────────────────
+// ── Admin: holiday office closure notice ─────────────────────────────────────
+// The admin enters closure times as Melbourne wall-clock time, whatever the
+// timezone of the computer they're on; the server stores and compares UTC
+// instants, so convert at the edges.
+const CLOSURE_TZ = "Australia/Melbourne";
+function melbParts(ms) {
+  const parts = new Intl.DateTimeFormat("en-AU", { timeZone: CLOSURE_TZ, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" })
+    .formatToParts(new Date(ms)).reduce((o, p) => (o[p.type] = p.value, o), {});
+  return { y: +parts.year, mo: +parts.month, d: +parts.day, h: +parts.hour % 24, mi: +parts.minute, s: +parts.second };
+}
+// Melbourne's UTC offset (ms) at a given instant — handles AEDT/AEST.
+function melbOffset(ms) {
+  const p = melbParts(ms);
+  return Date.UTC(p.y, p.mo - 1, p.d, p.h, p.mi, p.s) - Math.floor(ms / 1000) * 1000;
+}
+function isoToLocalInput(iso) {
+  if (!iso) return "";
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return "";
+  const p = melbParts(ms);
+  const pad = n => String(n).padStart(2, "0");
+  return `${p.y}-${pad(p.mo)}-${pad(p.d)}T${pad(p.h)}:${pad(p.mi)}`;
+}
+function localInputToIso(v) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(v || "");
+  if (!m) return "";
+  const wall = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]);
+  let ms = wall - melbOffset(wall);
+  ms = wall - melbOffset(ms); // second pass settles DST-boundary cases
+  return new Date(ms).toISOString();
+}
+
+function ClosureNoticePanel({ adminToken, setPubConfig, onAuthFail }) {
+  const DEF_TITLE = "Holiday Office Closure";
+  const DEF_MSG   = "Our office is closed for the holiday period, so OC certificate orders can't be placed until we reopen. Keys, fobs and remotes can still be ordered. We apologise for any inconvenience.";
+  const EMPTY = { enabled: false, title: "", message: "", startsAt: "", endsAt: "", icon: "calendar" };
+  const [cn, setCn] = useState(EMPTY);           // the form, as edited
+  const [savedCn, setSavedCn] = useState(EMPTY); // what the server holds (drives the badge)
+  const [loadErr, setLoadErr] = useState("");
+  const [reloadKey, setReloadKey] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving]   = useState(false);
+  const [saved, setSaved]     = useState(false);
+  const [err, setErr]         = useState("");
+  const [preview, setPreview] = useState(false);
+
+  const toForm = (c = {}) => ({
+    enabled:  c.enabled === true,
+    title:    c.title   || "",
+    message:  c.message || "",
+    startsAt: isoToLocalInput(c.startsAt),
+    endsAt:   isoToLocalInput(c.endsAt),
+    icon:     c.icon || "calendar",
+  });
+  const [errField, setErrField] = useState(""); // which input the error is about
+  const endRef = useRef(null);
+
+  // onAuthFail is recreated by the parent on every render; read it through a
+  // ref so the load effect doesn't re-run (and re-fetch) each time.
+  const onAuthFailRef = useRef(onAuthFail);
+  onAuthFailRef.current = onAuthFail;
+
+  // If loading fails, Save stays disabled: saving a blank form would wipe the
+  // stored notice.
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true); setLoadErr("");
+    fetch("/api/config/settings", { headers: { "Authorization": "Bearer " + adminToken } })
+      .then(async r => {
+        if (r.status === 401) { onAuthFailRef.current?.(); throw new Error("auth"); }
+        if (!r.ok) throw new Error("http " + r.status);
+        return r.json();
+      })
+      .then(d => {
+        if (cancelled) return;
+        const f = toForm(d.closureNotice);
+        setCn(f); setSavedCn(f);
+      })
+      .catch(e => { if (!cancelled && e.message !== "auth") setLoadErr("Couldn't load the office closure settings."); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [adminToken, reloadKey]);
+
+  const dirty = JSON.stringify(cn) !== JSON.stringify(savedCn);
+
+  const upd = (k, v) => { setCn(p => ({ ...p, [k]: v })); setSaved(false); setErr(""); setErrField(""); };
+
+  // Mirrors isClosureActive() in api/_lib/closure.js — display only; the
+  // server is the authority. Worked out from the SAVED value, so the badge
+  // always says what visitors are getting, not what's been typed.
+  const statusOf = (c) => {
+    const now = Date.now();
+    const startMs = c.startsAt ? Date.parse(localInputToIso(c.startsAt)) : null;
+    const endMs   = c.endsAt   ? Date.parse(localInputToIso(c.endsAt))   : null;
+    if (!c.enabled) return (c.startsAt || c.endsAt)
+      ? { key: "off-dates", label: "Not switched on", detail: "Dates are saved but the switch is off, so the notice won't show.", bg: "#fef3c7", fg: "#92400e" }
+      : { key: "off", label: "Off", detail: "Customers can order as normal.", bg: "#f3f4f6", fg: "#4b5563" };
+    if (startMs && now < startMs) return { key: "scheduled", label: "Scheduled", detail: `Starts ${fmtClosureShort(localInputToIso(c.startsAt))} (Melbourne time). Customers can order until then.`, bg: "#eff6ff", fg: "#1d4ed8" };
+    if (endMs && now >= endMs)    return { key: "ended", label: "Ended", detail: "The closure window has passed. Customers can order as normal.", bg: "#f3f4f6", fg: "#4b5563" };
+    return { key: "active", label: "Active", detail: "Customers can't place OC certificate orders right now.", bg: "#fff7ed", fg: "#9a3412" };
+  };
+  const status = statusOf(savedCn);
+
+  const save = async () => {
+    if (saving || loadErr) return;
+    if (cn.startsAt && cn.endsAt && Date.parse(localInputToIso(cn.endsAt)) <= Date.parse(localInputToIso(cn.startsAt))) {
+      setErr("The end date must be after the start date."); setErrField("endsAt");
+      try { endRef.current?.focus(); } catch {}
+      return;
+    }
+    setSaving(true); setErr(""); setErrField("");
+    try {
+      const r = await fetch("/api/config/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Authorization": "Bearer " + adminToken },
+        body: JSON.stringify({ closureNotice: {
+          enabled:  cn.enabled,
+          title:    cn.title,
+          message:  cn.message,
+          startsAt: localInputToIso(cn.startsAt),
+          endsAt:   localInputToIso(cn.endsAt),
+          icon:     cn.icon,
+        } }),
+      });
+      if (r.status === 401) { onAuthFail?.(); return; }
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { setErr(d.error || "Save failed."); return; }
+      // Show exactly what the server stored (trimmed/cleaned), not what was typed.
+      const f = d.closureNotice ? toForm(d.closureNotice) : cn;
+      setCn(f); setSavedCn(f);
+      setSaved(true); setTimeout(() => setSaved(false), 3500);
+      try {
+        const rr = await fetch("/api/config/public", { cache: "no-store" });
+        if (rr.ok) setPubConfig?.(await rr.json());
+      } catch {}
+    } catch { setErr("Unable to connect to server."); }
+    finally { setSaving(false); }
+  };
+
+  if (loading) return <div className="panel" style={{ color: "var(--muted)", fontSize: "0.85rem" }}>Loading office closure settings…</div>;
+  if (loadErr) return (
+    <div className="panel" data-testid="closure-settings">
+      <h2 className="section-tt" style={{ marginBottom: "6px" }}>Office Closure Notice</h2>
+      <div role="alert" className="login-err" style={{ marginBottom: "1rem" }}>{loadErr} Nothing has been changed. Try again before making changes.</div>
+      <button className="btn btn-out" onClick={() => setReloadKey(k => k + 1)}>Try again</button>
+    </div>
+  );
+
+  const previewNotice = { title: cn.title.trim() || DEF_TITLE, message: cn.message.trim() || DEF_MSG, endsAt: localInputToIso(cn.endsAt), icon: cn.icon };
+  const counter = (n, max) => (
+    <span aria-hidden="true" style={{ float: "right", fontSize: "0.7rem", color: n > max * 0.9 ? "#b45309" : "var(--muted)", fontWeight: 400, letterSpacing: 0, textTransform: "none" }}>{n} / {max}</span>
+  );
+  const whenLine = (v) => v ? <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginTop: "4px" }}>→ {fmtClosureReopen(localInputToIso(v))} (Melbourne)</div> : null;
+
+  return (
+    <div className="panel" data-testid="closure-settings">
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px", marginBottom: "6px" }}>
+        <h2 className="section-tt" style={{ margin: 0 }}>Office Closure Notice</h2>
+        <span data-testid="closure-status" title="What visitors see right now, based on the saved settings"
+          style={{ fontSize: "0.72rem", fontWeight: 700, padding: "3px 10px", borderRadius: "999px", background: status.bg, color: status.fg }}>
+          Live: {status.label}
+        </span>
+      </div>
+      <p data-testid="closure-status-detail" style={{ fontSize: "0.8rem", color: status.fg, fontWeight: 600, margin: "0 0 6px" }}>{status.detail}</p>
+      <p style={{ fontSize: "0.82rem", color: "var(--muted)", marginBottom: "1.25rem" }}>
+        While active, visitors see a popup on the home page and <strong>cannot place OC certificate orders</strong>. Keys / fobs / remotes orders are still accepted, and the admin area is unaffected.
+      </p>
+
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 0", borderBottom: "1px solid var(--border2)", marginBottom: "1rem" }}>
+        <span style={{ fontSize: "0.88rem", fontWeight: 500 }}>Enable closure notice</span>
+        <button type="button" role="switch" aria-checked={cn.enabled} aria-label="Enable closure notice"
+          onClick={() => upd("enabled", !cn.enabled)}
+          style={{ width: 42, height: 24, borderRadius: 12, border: "none", cursor: "pointer", background: cn.enabled ? "var(--forest)" : "#d1d5db", transition: "background 0.2s", position: "relative", flexShrink: 0 }}>
+          <span style={{ position: "absolute", top: 3, left: cn.enabled ? 21 : 3, width: 18, height: 18, borderRadius: "50%", background: "white", transition: "left 0.2s" }}/>
+        </button>
+      </div>
+
+      <div className="form-row">
+        <label className="f-label" htmlFor="closure-title-input">Popup title {counter(cn.title.length, 120)}</label>
+        <input id="closure-title-input" className="f-input" type="text" maxLength={120} placeholder={DEF_TITLE}
+          value={cn.title} onChange={e => upd("title", e.target.value)}/>
+      </div>
+      <div className="form-row">
+        <label className="f-label" htmlFor="closure-msg-input">Message {counter(cn.message.length, 2000)}</label>
+        <textarea id="closure-msg-input" className="f-input" rows={5} maxLength={2000} placeholder={DEF_MSG}
+          style={{ resize: "vertical", fontFamily: "inherit" }}
+          value={cn.message} onChange={e => upd("message", e.target.value)}/>
+      </div>
+      <div className="form-row">
+        <label className="f-label" htmlFor="closure-icon-input">Popup icon</label>
+        <select id="closure-icon-input" className="f-input" value={cn.icon} onChange={e => upd("icon", e.target.value)}>
+          <option value="calendar">📅 Calendar (any closure)</option>
+          <option value="christmas">🎄 Christmas tree</option>
+          <option value="info">ℹ️ Information</option>
+          <option value="none">No icon</option>
+        </select>
+      </div>
+      <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+        <div className="form-row" style={{ flex: 1, minWidth: 200 }}>
+          <label className="f-label" htmlFor="closure-start-input">Starts (optional, Melbourne time)</label>
+          <input id="closure-start-input" className="f-input" type="datetime-local" value={cn.startsAt} onChange={e => upd("startsAt", e.target.value)}/>
+          {whenLine(cn.startsAt)}
+        </div>
+        <div className="form-row" style={{ flex: 1, minWidth: 200 }}>
+          <label className="f-label" htmlFor="closure-end-input">Ends / reopens (optional, Melbourne time)</label>
+          <input id="closure-end-input" ref={endRef} className="f-input" type="datetime-local" value={cn.endsAt}
+            aria-invalid={errField === "endsAt" || undefined} aria-describedby={errField === "endsAt" ? "closure-err" : undefined}
+            style={errField === "endsAt" ? { borderColor: "var(--red)" } : undefined}
+            onChange={e => upd("endsAt", e.target.value)}/>
+          {whenLine(cn.endsAt)}
+        </div>
+      </div>
+      <p style={{ fontSize: "0.75rem", color: "var(--muted)", marginTop: "-4px", marginBottom: "1.25rem" }}>
+        Switch the notice on to show it. Dates are optional (Melbourne time): if you add them, the notice only shows between them, and the reopen date is shown to visitors.
+      </p>
+
+      {!cn.enabled && (cn.startsAt || cn.endsAt) && (
+        <div className="alert alert-warn" style={{ marginBottom: "1rem", fontSize: "0.8rem" }}>
+          <Ic n="info" s={13}/> Dates are set but the notice is switched off, so it won't show to visitors. Switch it on to schedule it.
+        </div>
+      )}
+      {dirty && (
+        <div data-testid="closure-unsaved" style={{ background: "#fffbeb", border: "1px solid #fcd34d", color: "#92400e", borderRadius: "6px", padding: "8px 12px", marginBottom: "1rem", fontSize: "0.8rem" }}>
+          <strong>Unsaved changes.</strong> Click <strong>Save closure notice</strong> below. The Save Settings button further down the page does not save this section.
+        </div>
+      )}
+      {err && <div id="closure-err" role="alert" className="login-err" style={{ marginBottom: "1rem" }}>{err}</div>}
+      <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
+        <button className="btn btn-blk" onClick={save} disabled={saving}>{saving ? "Saving…" : "Save closure notice"}</button>
+        <button className="btn btn-out" type="button" onClick={() => setPreview(true)}>Preview popup</button>
+        <span role="status" aria-live="polite" style={{ fontSize: "0.8rem", color: "var(--green)" }}>{saved ? "✓ Saved" : ""}</span>
+      </div>
+      {preview && <ClosureNoticeModal notice={previewNotice} onClose={() => setPreview(false)} />}
+    </div>
+  );
+}
+
 function SettingsTab({ adminToken, pubConfig, setPubConfig, onAuthFail }) {
   const codeStyle = { background: "var(--cream)", padding: "1px 4px", borderRadius: "3px" };
   const DEF_SMTP = { host: "mail-au.smtp2go.com", port: 2525, user: "OCCAPP", pass: "" };
@@ -6312,6 +6781,9 @@ function SettingsTab({ adminToken, pubConfig, setPubConfig, onAuthFail }) {
 
   return (
     <div style={{ maxWidth: "560px", display: "flex", flexDirection: "column", gap: "1.25rem" }}>
+
+      {/* Holiday office closure — saved independently of the fields below */}
+      <ClosureNoticePanel adminToken={adminToken} setPubConfig={setPubConfig} onAuthFail={onAuthFail} />
 
       {/* Order notification email */}
       <div className="panel">

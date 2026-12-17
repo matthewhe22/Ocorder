@@ -2,6 +2,125 @@
 
 ---
 
+## 2026-12-17 — Older bugs found in the closure review
+
+These bugs predate the office-closure feature. The review turned them up.
+
+### Production
+- **Keys/fobs confirmation email kept.** Admin settings didn't load the custom keys/fob confirmation text (`emailTemplate.keysOrderConfirmation`). Saving Settings for any other reason replaced it with the default. Settings now load it, in both `api/config/settings.js` and `server.js`.
+- **Mobile header fits the screen.** On phones the logo alone filled the width, so the page laid out 521px wide and scrolled sideways. The logo now shrinks and the header buttons are more compact; below 420px the "Cart" label is hidden (the count stays). The step bar's side margins and the order-tracking box also fit, so the page is exactly the screen's width at 320, 360, 390 and 414px.
+- The portal no longer crashes if a public data response has no `orders` list when an order is added.
+
+### Local dev server (`OCOrder/server.js`), now matching production
+- Orders placed through the website were rejected. The UI sends the plan on each item rather than as a top-level `planId`, and it sends the shipping option's `id` rather than a `type`. The server now accepts both and rejects items from more than one plan.
+- Keys shipping is now priced from the plan's `shippingOptions`, including per-product overrides, as in production. It used to come from the old `keysShipping` setting, which charged $15 for "Pick up from office". An unknown shipping option is rejected.
+- Public `GET /api/data` returns `orders: []`, as production does. Without it the page went blank with "orders is not iterable" after an order was placed.
+- `GET /api/orders?action=poll-piq-status` is answered locally. It was passed to the production handler, which checks the token against the KV session store. That store doesn't know the local server's sessions, so the request returned 401 and opening the admin Orders tab signed the admin out.
+
+### Tests
+- `e2e/portal-smoke.e2e.js` opens `/#admin`, where the admin page has been since June. It was still opening `/admin`.
+- Added settings tests for the keys confirmation template.
+
+---
+
+## 2026-12-17 — Office closure notice: polish and accessibility
+
+### Visitors
+- **Popup layout.** The title and the "OK, understood" button stay fixed and only the message scrolls, so a long message is easy to read. The message is left-aligned. The page behind no longer scrolls while the popup is open.
+- **Reopen time.** The reopen line says "(Melbourne time)" and that keys, fobs and remotes can still be ordered. It is part of the dialog's description for screen readers.
+- **Banner wording.** The banner reads "OC certificate orders are paused until Wed 6 Jan, 9:00 am (Melbourne time). Keys, fobs and remotes can still be ordered." On a keys order it shrinks to one line. It is now a labelled region rather than a live status, because the popup already announces the closure.
+- **OC card.** The card is no longer natively disabled, so keyboard users can reach it and hear why it's unavailable. Activating it opens the closure details. Only the icon and title are dimmed, so the "Unavailable…" text has a 6.7:1 contrast ratio (it was 2.96:1). A hint under the cards, linked to the card and the Continue button, explains what to do instead.
+- **Focus.** Focus now goes back to whatever opened a popup when it closes. This applies to every popup that uses `useFocusTrap`, not only the closure one.
+- **Default message.** It now mentions that keys, fobs and remotes can still be ordered.
+
+### Admin
+- **Popup icon.** The admin chooses it: Calendar (the default, suits any closure), Christmas tree, Information, or none. It replaces the fixed 🎄.
+- **Form helpers.** The title and message fields have character counters. Under each date, the time is spelled out in Melbourne time ("→ Wednesday 6 January 2027 at 9:00 am"), so it can be checked against the message.
+- **Status badge.** Labels are now short (Off / Not switched on / Scheduled / Active / Ended), with a sentence underneath explaining what customers are seeing. The badge no longer wraps on mobile.
+- **Date errors.** An end-before-start error moves focus to the End field and marks it invalid (`aria-invalid`, linked to the error).
+
+### Server
+- **Stricter dates.** Dates must carry an explicit timezone (`Z` or `+11:00`) and fall between 2000 and 2099. A bare "2026-12-24T17:00" used to be read in the server's own timezone, which differs between Vercel and local development.
+- **Stored values re-checked.** Stored notices are checked again when read: unreadable dates count as unset (and show blank in the form), over-long text is cut to the limits, and an unknown icon falls back to the calendar.
+
+### Tests
+New cases for the date rules, the icon list, and how stored values are re-checked. All 201 tests pass.
+
+---
+
+## 2026-12-15 — Office closure notice: review fixes
+
+These fixes come from a code review, a UI/UX review, and admin and customer test passes.
+
+### Visitors can no longer get back into an OC order during a closure
+- **One guard for every route.** While the closure is active, any OC order in progress is stopped: the OC cart is cleared and the visitor is sent back to step 1. This covers the header Cart button, browser Back/Forward, a tab opened before the closure, and a 403 at checkout. Step 1 then explains: "Your OC certificate order has not been placed… No payment is needed — please don't transfer any money… You can still order keys, fobs and remotes."
+- **Saved OC carts are kept, not restored.** A cart saved before the closure isn't brought back while it's active. The draft stays in localStorage so it can be restored after the office reopens.
+- **Clearer 403 message.** It now begins "Your order has not been placed." The message also keeps the admin's text if the closure window ends between the check and building the message.
+- **Open tabs pick up changes.** A tab that stays open notices the closure starting or ending. `/api/config/public` is re-read when the tab gets focus or becomes visible, when the visitor returns to step 1, and every 5 minutes, with a 30-second throttle.
+
+### Admin panel can no longer mislead
+- **Badge shows what's live.** The status badge ("Live: …") now reflects the **saved** setting, not unsaved edits. An "Unsaved changes" warning explains that the Save Settings button further down doesn't save this section.
+- **Text kept as typed.** `<`, `>` and `&` are no longer stripped; only control characters are removed. The save response returns the stored notice, so the form and preview show exactly what visitors see.
+- **Failed loads can't wipe the notice.** If the panel fails to load, it shows an error and a Try again button with no Save button. A 401 signs the admin out.
+- **Dates set but switched off.** The badge reads "Off — dates set but not switched on", and the form shows a warning.
+- **Reminder on every admin tab.** While the closure is live, a reminder shows the reopen date, or warns that no reopen date is set. It has a Manage link to Settings.
+
+### Tests
+- **Order tests check real success.** The "not blocked" tests now confirm that an OC order succeeds (200), not only that the closure didn't refuse it.
+- **New tests:** the "not placed" wording, the window-boundary race, ordinary characters being kept, and the settings save returning the stored notice.
+
+---
+
+## 2026-12-15 — Holiday office closure notice
+
+### What it does
+Admins can switch on an **Office Closure Notice** (Admin → Settings, top of the
+page). While it is active:
+
+- Visitors see a popup on the home page with the admin's title and message, plus
+  the reopen date when an end date is set. Closing the popup leaves a banner at
+  the top of every order step, with a "View details" button that reopens it. The
+  popup shows once per browser session, and shows again if the admin edits the
+  message.
+- The **OC Certificates** option is greyed out ("Unavailable during office
+  closure") and the wizard can't continue with it.
+- `POST /api/orders` refuses OC-certificate orders with `403` and
+  `code: "OFFICE_CLOSED"`, whatever the payment method. This catches tabs opened
+  before the closure and direct API calls. On that error the portal refreshes
+  its public config, so the popup and banner appear straight away.
+
+Not affected: Keys / Fobs / Remotes orders, the admin area, and Stripe checkouts
+that were already in progress when the closure started (stripe-confirm and the
+webhook don't change).
+
+### Settings
+`cfg.closureNotice = { enabled, title, message, startsAt, endsAt }`. Start and
+end are optional UTC instants. The admin enters them as **Melbourne time**
+whatever their computer's timezone. With dates set, the notice still has to be
+switched on; it then turns itself on and off with the window. Status badge in
+admin: Off / Scheduled / Active / Ended.
+
+- Validation: `enabled` must be boolean, title ≤ 120 chars, message ≤ 2000
+  chars, dates must parse, and the end must be after the start. Control
+  characters and `<>` are stripped; message newlines are kept. Saves are
+  recorded in the config-updated auth audit.
+- `GET /api/config/public` returns `closureNotice: { title, message, endsAt }`
+  only while the closure is in force (otherwise `null`), so a scheduled closure
+  isn't public before it starts. The server decides; the visitor's clock
+  doesn't matter.
+
+### Files
+- `api/_lib/closure.js` (new): one shared check plus validation. It's a separate
+  file because several order tests mock `constants.js` wholesale.
+- `api/config/settings.js`, `api/config/public.js`, `api/orders/index.js`, and
+  the matching routes in `OCOrder/server.js`.
+- `OCOrder/src/App.jsx`: `ClosureNoticeModal`, `ClosureBanner`,
+  `ClosureNoticePanel`, and the portal gating.
+- Tests: `api/_lib/closure.test.js`, `api/orders/closure.test.js`,
+  `api/config/public.test.js`, plus new cases in `api/config/settings.test.js`.
+
+---
+
 ## 2026-08-01 — Order export: Date column is a real date
 
 ### Date cells are dates, not text (api/_lib/excel.js)
