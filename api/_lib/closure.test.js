@@ -43,12 +43,12 @@ describe("publicClosureNotice", () => {
   });
   it("falls back to default title/message when blank", () => {
     expect(publicClosureNotice(cfg({ enabled: true }))).toEqual({
-      title: DEFAULT_CLOSURE_TITLE, message: DEFAULT_CLOSURE_MESSAGE, endsAt: "",
+      title: DEFAULT_CLOSURE_TITLE, message: DEFAULT_CLOSURE_MESSAGE, endsAt: "", icon: "calendar",
     });
   });
   it("returns only title, message and endsAt", () => {
     const n = publicClosureNotice(cfg({ enabled: true, title: "Closed", message: "Back soon", endsAt: new Date(T1).toISOString(), startsAt: "" }), T0);
-    expect(n).toEqual({ title: "Closed", message: "Back soon", endsAt: new Date(T1).toISOString() });
+    expect(n).toEqual({ title: "Closed", message: "Back soon", endsAt: new Date(T1).toISOString(), icon: "calendar" });
   });
   it("closureOrderError says the order was not placed and includes title and message", () => {
     expect(closureOrderError(cfg({ enabled: true, title: "Closed", message: "Back 6 Jan" }))).toBe("Your order has not been placed. Closed: Back 6 Jan");
@@ -64,7 +64,7 @@ describe("mergeClosureNotice", () => {
   it("merges a partial patch onto the stored value", () => {
     const r = mergeClosureNotice({ enabled: false, title: "Old", message: "Keep me" }, { enabled: true, title: "New" });
     expect(r.ok).toBe(true);
-    expect(r.value).toEqual({ enabled: true, title: "New", message: "Keep me", startsAt: "", endsAt: "" });
+    expect(r.value).toEqual({ enabled: true, title: "New", message: "Keep me", startsAt: "", endsAt: "", icon: "calendar" });
   });
   it("normalises dates to ISO and allows clearing them", () => {
     const r = mergeClosureNotice({ startsAt: "2026-12-24T00:00:00.000Z" }, { startsAt: "", endsAt: "2027-01-05T09:00:00+11:00" });
@@ -92,6 +92,40 @@ describe("mergeClosureNotice", () => {
     expect(r.error).toMatch(re);
   });
   it("readClosureNotice tolerates garbage in storage", () => {
-    expect(readClosureNotice({ closureNotice: "junk" })).toEqual({ enabled: false, title: "", message: "", startsAt: "", endsAt: "" });
+    expect(readClosureNotice({ closureNotice: "junk" })).toEqual({ enabled: false, title: "", message: "", startsAt: "", endsAt: "", icon: "calendar" });
+  });
+});
+
+describe("closure notice — stricter checks", () => {
+  it.each([
+    ["2026-12-24T17:00", "no timezone"],
+    ["2026-12-24", "date only"],
+    ["+010000-01-01T00:00:00Z", "year 10000"],
+    ["1999-12-31T23:00:00Z", "before 2000"],
+    ["2100-01-01T00:00:00Z", "2100 or later"],
+  ])("rejects %s (%s)", (v) => {
+    const r = mergeClosureNotice({}, { endsAt: v });
+    expect(r.ok).toBe(false);
+    expect(r.error).toMatch(/timezone/);
+  });
+  it("accepts an explicit offset and stores UTC", () => {
+    expect(mergeClosureNotice({}, { startsAt: "2026-12-24T17:00:00+11:00" }).value.startsAt).toBe("2026-12-24T06:00:00.000Z");
+  });
+  it("accepts a known icon and rejects anything else", () => {
+    expect(mergeClosureNotice({}, { icon: "christmas" }).value.icon).toBe("christmas");
+    expect(mergeClosureNotice({}, { icon: "<img>" }).ok).toBe(false);
+  });
+  it("treats unreadable stored dates as unset rather than behaving oddly", () => {
+    const c = readClosureNotice({ closureNotice: { enabled: true, startsAt: "garbage", endsAt: "2026-12-24T17:00" } });
+    expect(c.startsAt).toBe("");
+    expect(c.endsAt).toBe("");
+  });
+  it("cuts over-long stored text to the limits", () => {
+    const c = readClosureNotice({ closureNotice: { title: "t".repeat(500), message: "m".repeat(5000) } });
+    expect(c.title).toHaveLength(120);
+    expect(c.message).toHaveLength(2000);
+  });
+  it("falls back to the calendar icon for an unknown stored icon", () => {
+    expect(readClosureNotice({ closureNotice: { icon: "skull" } }).icon).toBe("calendar");
   });
 });

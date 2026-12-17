@@ -381,7 +381,7 @@ describe("/api/config/settings — closureNotice", () => {
   it("GET returns a default (off) closure notice when none is stored", async () => {
     const res = makeRes();
     await handler(makeReq({ method: "GET", headers: { authorization: "Bearer tok" } }), res);
-    expect(res._body.closureNotice).toEqual({ enabled: false, title: "", message: "", startsAt: "", endsAt: "" });
+    expect(res._body.closureNotice).toEqual({ enabled: false, title: "", message: "", startsAt: "", endsAt: "", icon: "calendar" });
   });
 
   it("POST saves a valid closure notice without touching other settings", async () => {
@@ -393,7 +393,7 @@ describe("/api/config/settings — closureNotice", () => {
     expect(res._status).toBe(200);
     expect(storedConfig.closureNotice).toEqual({
       enabled: true, title: "Holiday Closure", message: "Closed until 6 Jan.",
-      startsAt: "2026-12-24T00:00:00.000Z", endsAt: "2027-01-05T22:00:00.000Z",
+      startsAt: "2026-12-24T00:00:00.000Z", endsAt: "2027-01-05T22:00:00.000Z", icon: "calendar",
     });
     expect(storedConfig.smtp.pass).toBe("real-smtp-password");
   });
@@ -422,7 +422,7 @@ describe("/api/config/settings — closureNotice save response", () => {
     const res = makeRes();
     await handler(makeReq({ method: "POST", body: { closureNotice: { enabled: true, title: "  Closed <until> Jan \x07 " } } }), res);
     expect(res._status).toBe(200);
-    expect(res._body.closureNotice).toEqual({ enabled: true, title: "Closed <until> Jan", message: "", startsAt: "", endsAt: "" });
+    expect(res._body.closureNotice).toEqual({ enabled: true, title: "Closed <until> Jan", message: "", startsAt: "", endsAt: "", icon: "calendar" });
   });
 
   it("POST without closureNotice does not include it in the response", async () => {

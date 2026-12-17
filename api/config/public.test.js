@@ -37,6 +37,6 @@ describe("GET /api/config/public — closureNotice", () => {
   it("returns title, message and reopen date while active", async () => {
     const endsAt = new Date(Date.now() + 86_400_000).toISOString();
     config.closureNotice = { enabled: true, title: "Closed", message: "Back soon", endsAt, startsAt: "" };
-    expect((await get()).closureNotice).toEqual({ title: "Closed", message: "Back soon", endsAt });
+    expect((await get()).closureNotice).toEqual({ title: "Closed", message: "Back soon", endsAt, icon: "calendar" });
   });
 });

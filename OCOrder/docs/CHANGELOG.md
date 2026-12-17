@@ -2,6 +2,31 @@
 
 ---
 
+## 2026-12-17 — Office closure notice: polish and accessibility
+
+### Visitors
+- **Popup layout.** The title and the "OK, understood" button stay fixed and only the message scrolls, so a long message is easy to read. The message is left-aligned. The page behind no longer scrolls while the popup is open.
+- **Reopen time.** The reopen line says "(Melbourne time)" and that keys, fobs and remotes can still be ordered. It is part of the dialog's description for screen readers.
+- **Banner wording.** The banner reads "OC certificate orders are paused until Wed 6 Jan, 9:00 am (Melbourne time). Keys, fobs and remotes can still be ordered." On a keys order it shrinks to one line. It is now a labelled region rather than a live status, because the popup already announces the closure.
+- **OC card.** The card is no longer natively disabled, so keyboard users can reach it and hear why it's unavailable. Activating it opens the closure details. Only the icon and title are dimmed, so the "Unavailable…" text has a 6.7:1 contrast ratio (it was 2.96:1). A hint under the cards, linked to the card and the Continue button, explains what to do instead.
+- **Focus.** Focus now goes back to whatever opened a popup when it closes. This applies to every popup that uses `useFocusTrap`, not only the closure one.
+- **Default message.** It now mentions that keys, fobs and remotes can still be ordered.
+
+### Admin
+- **Popup icon.** The admin chooses it: Calendar (the default, suits any closure), Christmas tree, Information, or none. It replaces the fixed 🎄.
+- **Form helpers.** The title and message fields have character counters. Under each date, the time is spelled out in Melbourne time ("→ Wednesday 6 January 2027 at 9:00 am"), so it can be checked against the message.
+- **Status badge.** Labels are now short (Off / Not switched on / Scheduled / Active / Ended), with a sentence underneath explaining what customers are seeing. The badge no longer wraps on mobile.
+- **Date errors.** An end-before-start error moves focus to the End field and marks it invalid (`aria-invalid`, linked to the error).
+
+### Server
+- **Stricter dates.** Dates must carry an explicit timezone (`Z` or `+11:00`) and fall between 2000 and 2099. A bare "2026-12-24T17:00" used to be read in the server's own timezone, which differs between Vercel and local development.
+- **Stored values re-checked.** Stored notices are checked again when read: unreadable dates count as unset (and show blank in the form), over-long text is cut to the limits, and an unknown icon falls back to the calendar.
+
+### Tests
+New cases for the date rules, the icon list, and how stored values are re-checked. All 201 tests pass.
+
+---
+
 ## 2026-12-15 — Office closure notice: review fixes
 
 These fixes come from a code review, a UI/UX review, and admin and customer test passes.

@@ -1478,38 +1478,69 @@ function closureSeenKey(notice) {
   return "tocs_closure_seen_" + (h >>> 0).toString(36);
 }
 
+const CLOSURE_ICON_EMOJI = { calendar: "📅", christmas: "🎄", info: "ℹ️", none: "" };
+function closureEmoji(icon) { return CLOSURE_ICON_EMOJI[icon] ?? CLOSURE_ICON_EMOJI.calendar; }
+function fmtClosureShort(iso) {
+  if (!iso) return "";
+  try {
+    return new Date(iso).toLocaleString("en-AU", { timeZone: "Australia/Melbourne", weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+  } catch { return ""; }
+}
+
 function ClosureNoticeModal({ notice, onClose }) {
   const trapRef = useFocusTrap(onClose);
+  // Stop the page behind from scrolling while the popup is open.
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = prev; };
+  }, []);
   if (!notice) return null;
   const reopen = fmtClosureReopen(notice.endsAt);
+  const emoji = closureEmoji(notice.icon);
   return (
     <div className="overlay" onClick={onClose}>
-      <div className="modal" ref={trapRef} role="dialog" aria-modal="true" aria-labelledby="closure-title" aria-describedby="closure-msg"
-        onClick={e => e.stopPropagation()} style={{ maxWidth: 480, textAlign: "center" }} data-testid="closure-modal">
-        <div style={{ fontSize: "2.2rem", marginBottom: "0.5rem" }} aria-hidden="true">🎄</div>
-        <h2 id="closure-title" className="modal-tt" style={{ marginBottom: "1rem" }}>{notice.title}</h2>
-        <p id="closure-msg" style={{ fontSize: "0.9rem", color: "var(--ink)", lineHeight: 1.65, whiteSpace: "pre-line", marginBottom: reopen ? "1rem" : "1.5rem" }}>{notice.message}</p>
-        {reopen && (
-          <div className="alert alert-warn" style={{ marginBottom: "1.5rem", fontSize: "0.82rem", justifyContent: "center" }}>
-            <Ic n="info" s={13}/> Online OC certificate ordering reopens {reopen}.
-          </div>
-        )}
-        <button className="btn btn-blk" style={{ minWidth: 160 }} onClick={onClose}>OK, understood</button>
+      <div className="modal" ref={trapRef} role="dialog" aria-modal="true" aria-labelledby="closure-title" aria-describedby="closure-desc"
+        onClick={e => e.stopPropagation()} data-testid="closure-modal"
+        style={{ maxWidth: 480, padding: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>
+        {/* Header and button stay put; only the message scrolls if it's long. */}
+        <div style={{ padding: "1.75rem 2rem 0.75rem", textAlign: "center", flexShrink: 0 }}>
+          {emoji && <div style={{ fontSize: "2.2rem", marginBottom: "0.5rem" }} aria-hidden="true">{emoji}</div>}
+          <h2 id="closure-title" className="modal-tt" style={{ margin: 0 }}>{notice.title}</h2>
+        </div>
+        <div id="closure-desc" tabIndex={-1} style={{ padding: "0.5rem 2rem 0.25rem", overflowY: "auto", minHeight: 0 }}>
+          <p style={{ fontSize: "0.9rem", color: "var(--ink)", lineHeight: 1.65, whiteSpace: "pre-line", textAlign: "left", margin: "0 0 1rem" }}>{notice.message}</p>
+          {reopen && (
+            <div className="alert alert-warn" style={{ marginBottom: "0.75rem", fontSize: "0.82rem" }}>
+              <Ic n="info" s={13}/> <span>Online OC certificate ordering reopens <strong>{reopen}</strong> (Melbourne time). Keys, fobs and remotes can still be ordered now.</span>
+            </div>
+          )}
+        </div>
+        <div style={{ padding: "1rem 2rem 1.75rem", textAlign: "center", flexShrink: 0 }}>
+          <button className="btn btn-blk" style={{ minWidth: 160 }} onClick={onClose}>OK, understood</button>
+        </div>
       </div>
     </div>
   );
 }
 
-function ClosureBanner({ notice, onShowDetails }) {
+// compact: one line, used once the visitor is on a keys order (it isn't
+// affected, so the full notice is just noise there).
+function ClosureBanner({ notice, onShowDetails, compact }) {
   if (!notice) return null;
+  const until = fmtClosureShort(notice.endsAt);
+  const emoji = closureEmoji(notice.icon);
   return (
-    <div role="status" data-testid="closure-banner" style={{ background: "#fff7ed", border: "1px solid #fdba74", color: "#7c2d12", borderRadius: "6px", padding: "10px 14px", marginBottom: "1.5rem", display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap", fontSize: "0.84rem" }}>
-      <span aria-hidden="true">🎄</span>
-      <span style={{ flex: 1, minWidth: 200 }}>
-        <strong>{notice.title}</strong> — OC certificate orders are unavailable during the office closure.
+    <section aria-label="Office closure notice" data-testid="closure-banner"
+      style={{ background: "#fff7ed", border: "1px solid #fdba74", color: "#7c2d12", borderRadius: "6px", padding: compact ? "6px 12px" : "10px 14px", marginBottom: compact ? "1rem" : "1.5rem", display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap", fontSize: compact ? "0.78rem" : "0.84rem" }}>
+      {emoji && <span aria-hidden="true">{emoji}</span>}
+      <span style={{ flex: 1, minWidth: 180 }}>
+        {compact
+          ? <>OC certificate orders are paused{until ? ` until ${until}` : ""}. Your keys / fobs / remotes order isn't affected.</>
+          : <><strong>{notice.title}</strong> — OC certificate orders are paused{until ? <> until <strong>{until}</strong> (Melbourne time)</> : null}. Keys, fobs and remotes can still be ordered.</>}
       </span>
-      <button type="button" className="btn btn-out" style={{ padding: "4px 12px", fontSize: "0.75rem" }} onClick={onShowDetails}>View details</button>
-    </div>
+      <button type="button" className="btn btn-out" style={{ padding: compact ? "2px 10px" : "4px 12px", fontSize: compact ? "0.7rem" : "0.75rem" }} onClick={onShowDetails}>View details</button>
+    </section>
   );
 }
 
@@ -1662,7 +1693,7 @@ function Portal({ step, setStep, goToStep, plan, selPlan, setSelPlan, lotNumber,
         </div>
       )}
       {ocClosed && step < 6 && (
-        <ClosureBanner notice={closureNotice} onShowDetails={() => setClosurePopupOpen(true)} />
+        <ClosureBanner notice={closureNotice} compact={orderCategory === "keys"} onShowDetails={() => setClosurePopupOpen(true)} />
       )}
       {ocClosed && step === 1 && closureInterrupted && (
         <div role="alert" data-testid="closure-interrupted" style={{ background: "#fef2f2", border: "1px solid #fca5a5", color: "#7f1d1d", borderRadius: "6px", padding: "12px 14px", marginBottom: "1.5rem", display: "flex", gap: "10px", alignItems: "flex-start", fontSize: "0.86rem", lineHeight: 1.55 }}>
@@ -1913,10 +1944,12 @@ function Portal({ step, setStep, goToStep, plan, selPlan, setSelPlan, lotNumber,
               <div className="search-label" style={{ marginBottom: "12px" }}>What are you ordering?</div>
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "14px" }}>
                 <button className={`cat-card ${orderCategory === "oc" && !ocClosed ? "cat-selected" : ""}`}
-                  disabled={ocClosed} aria-disabled={ocClosed}
-                  title={ocClosed ? "Unavailable during office closure" : undefined}
-                  style={ocClosed ? { opacity: 0.55, cursor: "not-allowed", transform: "none", boxShadow: "none" } : undefined}
+                  aria-disabled={ocClosed || undefined}
+                  aria-describedby={ocClosed ? "oc-closed-hint" : undefined}
+                  style={ocClosed ? { background: "#f5f5f4", borderStyle: "dashed", cursor: "not-allowed", transform: "none", boxShadow: "none" } : undefined}
                   onClick={() => {
+                    // Not natively disabled, so keyboard users can still reach
+                    // it and hear why; activating it shows the closure details.
                     if (ocClosed) { setClosurePopupOpen(true); return; }
                     setOrderCategory("oc"); setCart([]); setSelectedShipping(null);
                     // Re-populate OCs from the currently selected lot (if any)
@@ -1926,10 +1959,10 @@ function Portal({ step, setStep, goToStep, plan, selPlan, setSelPlan, lotNumber,
                     }
                   }}>
                   {orderCategory === "oc" && !ocClosed && <span style={{ position:"absolute", top:10, right:10, color:"var(--forest)" }}><Ic n="check" s={16}/></span>}
-                  <div className="cat-card-icon">📄</div>
-                  <div className="cat-card-title">OC Certificates</div>
+                  <div className="cat-card-icon" style={ocClosed ? { opacity: 0.45 } : undefined}>📄</div>
+                  <div className="cat-card-title" style={ocClosed ? { color: "#57534e" } : undefined}>OC Certificates</div>
                   {ocClosed
-                    ? <div className="cat-card-sub" style={{ color: "#9a3412", fontWeight: 600 }}>Unavailable during office closure</div>
+                    ? <div className="cat-card-sub" style={{ color: "#9a3412", fontWeight: 600 }}>Unavailable during office closure — tap for details</div>
                     : <div className="cat-card-sub">Owner Corporation Certificates, registers, insurance &amp; meeting minutes</div>}
                 </button>
                 <button className={`cat-card ${orderCategory === "keys" ? "cat-selected" : ""}`}
@@ -1940,11 +1973,20 @@ function Portal({ step, setStep, goToStep, plan, selPlan, setSelPlan, lotNumber,
                   <div className="cat-card-sub">Building access keys, car park fobs, remotes — invoice issued after order review</div>
                 </button>
               </div>
+              {ocClosed && (
+                <p id="oc-closed-hint" style={{ fontSize: "0.8rem", color: "#7c2d12", marginTop: "10px", lineHeight: 1.5 }}>
+                  OC certificates are paused for the office closure
+                  {closureNotice?.endsAt ? <> until {fmtClosureShort(closureNotice.endsAt)} (Melbourne time)</> : null}.
+                  {" "}Choose Keys / Fobs / Remotes, or come back once we reopen.
+                </p>
+              )}
             </div>
           )}
 
           <div style={{ display: "flex", justifyContent: "flex-end" }}>
-            <button className="btn btn-blk btn-lg" disabled={!selPlan || !orderCategory || (ocClosed && orderCategory === "oc")} onClick={() => setStep(2)}>
+            <button className="btn btn-blk btn-lg" disabled={!selPlan || !orderCategory || (ocClosed && orderCategory === "oc")}
+              aria-describedby={ocClosed && selPlan && orderCategory !== "keys" ? "oc-closed-hint" : undefined}
+              onClick={() => setStep(2)}>
               Continue <Ic n="arrow" s={15}/>
             </button>
           </div>
@@ -5818,6 +5860,17 @@ function AdminLogin({ onAuth, pubConfig }) {
 // Returns a ref to attach to the modal container div.
 function useFocusTrap(onEscape) {
   const ref = useRef(null);
+  // Return focus to whatever had it before the dialog opened (the button that
+  // opened it, usually), so keyboard and screen-reader users keep their place.
+  // Separate effect with no deps: captured once on open, restored once on close.
+  useEffect(() => {
+    const prev = document.activeElement;
+    return () => {
+      if (prev && prev !== document.body && typeof prev.focus === "function" && document.contains(prev)) {
+        try { prev.focus({ preventScroll: true }); } catch {}
+      }
+    };
+  }, []);
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -6414,8 +6467,8 @@ function localInputToIso(v) {
 
 function ClosureNoticePanel({ adminToken, setPubConfig, onAuthFail }) {
   const DEF_TITLE = "Holiday Office Closure";
-  const DEF_MSG   = "Our office is closed for the holiday period. OC certificate orders cannot be placed until we reopen. We apologise for any inconvenience.";
-  const EMPTY = { enabled: false, title: "", message: "", startsAt: "", endsAt: "" };
+  const DEF_MSG   = "Our office is closed for the holiday period, so OC certificate orders can't be placed until we reopen. Keys, fobs and remotes can still be ordered. We apologise for any inconvenience.";
+  const EMPTY = { enabled: false, title: "", message: "", startsAt: "", endsAt: "", icon: "calendar" };
   const [cn, setCn] = useState(EMPTY);           // the form, as edited
   const [savedCn, setSavedCn] = useState(EMPTY); // what the server holds (drives the badge)
   const [loadErr, setLoadErr] = useState("");
@@ -6432,7 +6485,10 @@ function ClosureNoticePanel({ adminToken, setPubConfig, onAuthFail }) {
     message:  c.message || "",
     startsAt: isoToLocalInput(c.startsAt),
     endsAt:   isoToLocalInput(c.endsAt),
+    icon:     c.icon || "calendar",
   });
+  const [errField, setErrField] = useState(""); // which input the error is about
+  const endRef = useRef(null);
 
   // onAuthFail is recreated by the parent on every render; read it through a
   // ref so the load effect doesn't re-run (and re-fetch) each time.
@@ -6462,7 +6518,7 @@ function ClosureNoticePanel({ adminToken, setPubConfig, onAuthFail }) {
 
   const dirty = JSON.stringify(cn) !== JSON.stringify(savedCn);
 
-  const upd = (k, v) => { setCn(p => ({ ...p, [k]: v })); setSaved(false); setErr(""); };
+  const upd = (k, v) => { setCn(p => ({ ...p, [k]: v })); setSaved(false); setErr(""); setErrField(""); };
 
   // Mirrors isClosureActive() in api/_lib/closure.js — display only; the
   // server is the authority. Worked out from the SAVED value, so the badge
@@ -6472,20 +6528,22 @@ function ClosureNoticePanel({ adminToken, setPubConfig, onAuthFail }) {
     const startMs = c.startsAt ? Date.parse(localInputToIso(c.startsAt)) : null;
     const endMs   = c.endsAt   ? Date.parse(localInputToIso(c.endsAt))   : null;
     if (!c.enabled) return (c.startsAt || c.endsAt)
-      ? { key: "off-dates", label: "Off — dates set but not switched on", bg: "#fef3c7", fg: "#92400e" }
-      : { key: "off", label: "Off", bg: "#f3f4f6", fg: "#4b5563" };
-    if (startMs && now < startMs) return { key: "scheduled", label: "Scheduled", bg: "#eff6ff", fg: "#1d4ed8" };
-    if (endMs && now >= endMs)    return { key: "ended", label: "Ended", bg: "#f3f4f6", fg: "#4b5563" };
-    return { key: "active", label: "Active — OC ordering blocked", bg: "#fff7ed", fg: "#9a3412" };
+      ? { key: "off-dates", label: "Not switched on", detail: "Dates are saved but the switch is off, so the notice won't show.", bg: "#fef3c7", fg: "#92400e" }
+      : { key: "off", label: "Off", detail: "Customers can order as normal.", bg: "#f3f4f6", fg: "#4b5563" };
+    if (startMs && now < startMs) return { key: "scheduled", label: "Scheduled", detail: `Starts ${fmtClosureShort(localInputToIso(c.startsAt))} (Melbourne time). Customers can order until then.`, bg: "#eff6ff", fg: "#1d4ed8" };
+    if (endMs && now >= endMs)    return { key: "ended", label: "Ended", detail: "The closure window has passed. Customers can order as normal.", bg: "#f3f4f6", fg: "#4b5563" };
+    return { key: "active", label: "Active", detail: "Customers can't place OC certificate orders right now.", bg: "#fff7ed", fg: "#9a3412" };
   };
   const status = statusOf(savedCn);
 
   const save = async () => {
     if (saving || loadErr) return;
     if (cn.startsAt && cn.endsAt && Date.parse(localInputToIso(cn.endsAt)) <= Date.parse(localInputToIso(cn.startsAt))) {
-      setErr("The end date must be after the start date."); return;
+      setErr("The end date must be after the start date."); setErrField("endsAt");
+      try { endRef.current?.focus(); } catch {}
+      return;
     }
-    setSaving(true); setErr("");
+    setSaving(true); setErr(""); setErrField("");
     try {
       const r = await fetch("/api/config/settings", {
         method: "POST",
@@ -6496,6 +6554,7 @@ function ClosureNoticePanel({ adminToken, setPubConfig, onAuthFail }) {
           message:  cn.message,
           startsAt: localInputToIso(cn.startsAt),
           endsAt:   localInputToIso(cn.endsAt),
+          icon:     cn.icon,
         } }),
       });
       if (r.status === 401) { onAuthFail?.(); return; }
@@ -6522,7 +6581,11 @@ function ClosureNoticePanel({ adminToken, setPubConfig, onAuthFail }) {
     </div>
   );
 
-  const previewNotice = { title: cn.title.trim() || DEF_TITLE, message: cn.message.trim() || DEF_MSG, endsAt: localInputToIso(cn.endsAt) };
+  const previewNotice = { title: cn.title.trim() || DEF_TITLE, message: cn.message.trim() || DEF_MSG, endsAt: localInputToIso(cn.endsAt), icon: cn.icon };
+  const counter = (n, max) => (
+    <span aria-hidden="true" style={{ float: "right", fontSize: "0.7rem", color: n > max * 0.9 ? "#b45309" : "var(--muted)", fontWeight: 400, letterSpacing: 0, textTransform: "none" }}>{n} / {max}</span>
+  );
+  const whenLine = (v) => v ? <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginTop: "4px" }}>→ {fmtClosureReopen(localInputToIso(v))} (Melbourne)</div> : null;
 
   return (
     <div className="panel" data-testid="closure-settings">
@@ -6533,6 +6596,7 @@ function ClosureNoticePanel({ adminToken, setPubConfig, onAuthFail }) {
           Live: {status.label}
         </span>
       </div>
+      <p data-testid="closure-status-detail" style={{ fontSize: "0.8rem", color: status.fg, fontWeight: 600, margin: "0 0 6px" }}>{status.detail}</p>
       <p style={{ fontSize: "0.82rem", color: "var(--muted)", marginBottom: "1.25rem" }}>
         While active, visitors see a popup on the home page and <strong>cannot place OC certificate orders</strong>. Keys / fobs / remotes orders are still accepted, and the admin area is unaffected.
       </p>
@@ -6547,24 +6611,38 @@ function ClosureNoticePanel({ adminToken, setPubConfig, onAuthFail }) {
       </div>
 
       <div className="form-row">
-        <label className="f-label" htmlFor="closure-title-input">Popup title</label>
+        <label className="f-label" htmlFor="closure-title-input">Popup title {counter(cn.title.length, 120)}</label>
         <input id="closure-title-input" className="f-input" type="text" maxLength={120} placeholder={DEF_TITLE}
           value={cn.title} onChange={e => upd("title", e.target.value)}/>
       </div>
       <div className="form-row">
-        <label className="f-label" htmlFor="closure-msg-input">Message</label>
+        <label className="f-label" htmlFor="closure-msg-input">Message {counter(cn.message.length, 2000)}</label>
         <textarea id="closure-msg-input" className="f-input" rows={5} maxLength={2000} placeholder={DEF_MSG}
           style={{ resize: "vertical", fontFamily: "inherit" }}
           value={cn.message} onChange={e => upd("message", e.target.value)}/>
+      </div>
+      <div className="form-row">
+        <label className="f-label" htmlFor="closure-icon-input">Popup icon</label>
+        <select id="closure-icon-input" className="f-input" value={cn.icon} onChange={e => upd("icon", e.target.value)}>
+          <option value="calendar">📅 Calendar (any closure)</option>
+          <option value="christmas">🎄 Christmas tree</option>
+          <option value="info">ℹ️ Information</option>
+          <option value="none">No icon</option>
+        </select>
       </div>
       <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
         <div className="form-row" style={{ flex: 1, minWidth: 200 }}>
           <label className="f-label" htmlFor="closure-start-input">Starts (optional, Melbourne time)</label>
           <input id="closure-start-input" className="f-input" type="datetime-local" value={cn.startsAt} onChange={e => upd("startsAt", e.target.value)}/>
+          {whenLine(cn.startsAt)}
         </div>
         <div className="form-row" style={{ flex: 1, minWidth: 200 }}>
           <label className="f-label" htmlFor="closure-end-input">Ends / reopens (optional, Melbourne time)</label>
-          <input id="closure-end-input" className="f-input" type="datetime-local" value={cn.endsAt} onChange={e => upd("endsAt", e.target.value)}/>
+          <input id="closure-end-input" ref={endRef} className="f-input" type="datetime-local" value={cn.endsAt}
+            aria-invalid={errField === "endsAt" || undefined} aria-describedby={errField === "endsAt" ? "closure-err" : undefined}
+            style={errField === "endsAt" ? { borderColor: "var(--red)" } : undefined}
+            onChange={e => upd("endsAt", e.target.value)}/>
+          {whenLine(cn.endsAt)}
         </div>
       </div>
       <p style={{ fontSize: "0.75rem", color: "var(--muted)", marginTop: "-4px", marginBottom: "1.25rem" }}>
@@ -6581,7 +6659,7 @@ function ClosureNoticePanel({ adminToken, setPubConfig, onAuthFail }) {
           <strong>Unsaved changes.</strong> Click <strong>Save closure notice</strong> below. The Save Settings button further down the page does not save this section.
         </div>
       )}
-      {err && <div role="alert" className="login-err" style={{ marginBottom: "1rem" }}>{err}</div>}
+      {err && <div id="closure-err" role="alert" className="login-err" style={{ marginBottom: "1rem" }}>{err}</div>}
       <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
         <button className="btn btn-blk" onClick={save} disabled={saving}>{saving ? "Saving…" : "Save closure notice"}</button>
         <button className="btn btn-out" type="button" onClick={() => setPreview(true)}>Preview popup</button>

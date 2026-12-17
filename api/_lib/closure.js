@@ -1,7 +1,7 @@
 // Office-closure notice (e.g. Christmas / New Year shutdown).
 //
 // Stored on the config blob as `cfg.closureNotice`:
-//   { enabled, title, message, startsAt, endsAt }
+//   { enabled, title, message, startsAt, endsAt, icon }
 // startsAt / endsAt are optional ISO-8601 instants. When either is set the
 // notice is only "active" inside that window, so an admin can schedule the
 // closure in advance and have it switch itself off afterwards.
@@ -17,7 +17,16 @@ export const CLOSURE_MESSAGE_MAX = 2000;
 
 export const DEFAULT_CLOSURE_TITLE   = "Holiday Office Closure";
 export const DEFAULT_CLOSURE_MESSAGE =
-  "Our office is closed for the holiday period. OC certificate orders cannot be placed until we reopen. We apologise for any inconvenience.";
+  "Our office is closed for the holiday period, so OC certificate orders can't be placed until we reopen. Keys, fobs and remotes can still be ordered. We apologise for any inconvenience.";
+
+// Icon shown on the popup. A fixed list of keys (the page maps each to an
+// emoji) so nothing arbitrary is stored. "calendar" suits any closure.
+export const CLOSURE_ICONS = Object.freeze(["calendar", "christmas", "info", "none"]);
+export const DEFAULT_CLOSURE_ICON = "calendar";
+
+// Sane bounds for closure dates — rejects typos such as year 20027.
+const MIN_INSTANT = Date.UTC(2000, 0, 1);
+const MAX_INSTANT = Date.UTC(2100, 0, 1);
 
 // Strip control characters (keeping newlines/tabs in the message body). The
 // text is only ever rendered as React text or placed in a JSON error string,
@@ -28,23 +37,33 @@ function cleanText(v, max, allowNewlines) {
   return v.replace(/\r\n?/g, "\n").replace(re, "").trim().slice(0, max);
 }
 
+// Dates must carry an explicit timezone ("Z" or "+11:00"): a bare
+// "2026-12-24T17:00" would otherwise be read in the server's own timezone,
+// which differs between Vercel (UTC) and a local dev machine.
+const INSTANT_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/;
 function parseInstant(v) {
   if (v === undefined || v === null || v === "") return { ok: true, value: "" };
-  if (typeof v !== "string") return { ok: false };
+  if (typeof v !== "string" || !INSTANT_RE.test(v)) return { ok: false };
   const t = Date.parse(v);
-  if (!Number.isFinite(t)) return { ok: false };
+  if (!Number.isFinite(t) || t < MIN_INSTANT || t >= MAX_INSTANT) return { ok: false };
   return { ok: true, value: new Date(t).toISOString() };
 }
 
 // Normalise whatever is stored (possibly nothing) into the full shape.
+// Stored values are re-checked here too, so a hand-edited or corrupted
+// record can't produce surprising behaviour: an unreadable date is treated
+// as unset (and shows blank in the admin form, where it can be fixed), and
+// over-long text is cut to the limits.
 export function readClosureNotice(cfg) {
   const c = (cfg && typeof cfg.closureNotice === "object" && cfg.closureNotice) || {};
+  const date = (v) => { const p = parseInstant(typeof v === "string" ? v : ""); return p.ok ? p.value : ""; };
   return {
     enabled:  c.enabled === true,
-    title:    typeof c.title   === "string" ? c.title   : "",
-    message:  typeof c.message === "string" ? c.message : "",
-    startsAt: typeof c.startsAt === "string" ? c.startsAt : "",
-    endsAt:   typeof c.endsAt   === "string" ? c.endsAt   : "",
+    title:    cleanText(c.title,   CLOSURE_TITLE_MAX,   false),
+    message:  cleanText(c.message, CLOSURE_MESSAGE_MAX, true),
+    startsAt: date(c.startsAt),
+    endsAt:   date(c.endsAt),
+    icon:     CLOSURE_ICONS.includes(c.icon) ? c.icon : DEFAULT_CLOSURE_ICON,
   };
 }
 
@@ -69,10 +88,14 @@ export function mergeClosureNotice(current, patch) {
     if (patch.message.length > CLOSURE_MESSAGE_MAX) return { ok: false, error: `Closure message must be ${CLOSURE_MESSAGE_MAX} characters or fewer.` };
     next.message = cleanText(patch.message, CLOSURE_MESSAGE_MAX, true);
   }
+  if (patch.icon !== undefined) {
+    if (!CLOSURE_ICONS.includes(patch.icon)) return { ok: false, error: `closureNotice.icon must be one of: ${CLOSURE_ICONS.join(", ")}.` };
+    next.icon = patch.icon;
+  }
   for (const k of ["startsAt", "endsAt"]) {
     if (patch[k] !== undefined) {
       const p = parseInstant(patch[k]);
-      if (!p.ok) return { ok: false, error: `closureNotice.${k} must be a valid date/time.` };
+      if (!p.ok) return { ok: false, error: `closureNotice.${k} must be a date/time with a timezone (e.g. 2026-12-24T17:00:00+11:00), between 2000 and 2099.` };
       next[k] = p.value;
     }
   }
@@ -101,6 +124,7 @@ export function publicClosureNotice(cfg, now = Date.now()) {
     title:   c.title   || DEFAULT_CLOSURE_TITLE,
     message: c.message || DEFAULT_CLOSURE_MESSAGE,
     endsAt:  c.endsAt  || "",
+    icon:    c.icon,
   };
 }
 
